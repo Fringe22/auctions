@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.0;
 
+/**
+ * @title Participant
+ * @dev This is a participant contract for cellchain slot candle auction.
+ */
 contract Participant {
     
     struct Fund {
@@ -8,17 +12,26 @@ contract Participant {
         uint256 voteTime;
         uint256 value;
     }
-    
-    Fund[] public funds; // Fund events
+
+    /**
+    * @notice describes whether it's type is private or community. false - community, true - private
+    */
+    bool public participant_type = false;
+
+    /**
+    * @notice Hold all funds that voters voted.
+    */
+    Fund[] public funds;
+
     uint256 public voteCount = 0; // Number of votes until  the end of auction opening duration
-    uint256 private f_voteCount = 0; // Number of votes until the real end of auction
+    uint256 private real_voteCount = 0; // Number of votes until the real end of auction
     mapping(address => uint256) private fundsByVoter; // during auction duration
     mapping(address => uint256) private f_fundsByVoter; // funds collected after real end of auction until closing phase.
     uint256 public totalFundAmount = 0;
-    uint256 private f_totalFundAmount = 0; // fundAmount that is collected by primary to choose winner
+    uint256 private real_totalFundAmount = 0; // fundAmount that is collected by primary to choose winner
     address[] public voters;
     uint256 public numberOfVoters = 0;
-    uint256 private f_numberOfVoters = 0; // number of voters who are really partipated to the auction. (until real end of auction)
+    uint256 private real_numberOfVoters = 0; // number of voters who are really partipated to the auction. (until real end of auction)
     
     address public manager;
     address public primary;
@@ -28,9 +41,12 @@ contract Participant {
     uint256 private _finishedTime;
     bool private _finished = false; // if the auction is finished (this means the secret end.)
 
+    uint256 public totalGoverns = 0;
+    mapping(address => uint256) public governsByVoter;
+
     modifier onlyManager() {
-        require(msg.sender == manager);
-        _;
+      require(msg.sender == manager);
+      _;
     }
     
     modifier onlyPrimary() {
@@ -48,14 +64,25 @@ contract Participant {
         _;
     }
 
-    constructor(address creator, string memory _name, string memory _metaURI ) {
+    /**
+    * @notice initialize the project with it's manager, project name, project type and link to additional metainfo.
+    * @param creator The address to the manager(creator) of this project
+    */
+    constructor(address creator, string memory _name, bool _type, string memory _metaURI ) {
         manager = creator;
         primary = msg.sender;
         name = _name;
         metaURI = _metaURI;
+        participant_type = _type;
     }
 
+    /**
+    * @notice Vote funds to the project. if it is a private project, only the manager can vote to it.
+    */
     function vote() public votable payable {
+        if (participant_type == true) {
+            require(msg.sender == manager, "This is private project. You can't vote to this project.");
+        }
         if (fundsByVoter[msg.sender] == 0 || f_fundsByVoter[msg.sender] == 0) {
             voters.push(msg.sender);
             numberOfVoters++;
@@ -79,18 +106,27 @@ contract Participant {
         state = _state;
     }
     
+    /**
+    * @notice chain slot auction started. Voters are able to vote to the project.
+    */
     function startAuction() external onlyPrimary {
-        state = 1; // set the state to 'active'
+        state = 1; // set the state to 'active' Only primary can do this.
     }
     
+    /**
+    * @notice Finish auction secretly. Only primary can do this.
+    */
     function finishAuction(uint256 finishedTime_) external payable onlyPrimary {
         _finished = true;
         _finishedTime = finishedTime_;
-        f_voteCount = voteCount;
-        f_numberOfVoters = numberOfVoters;
+        real_voteCount = voteCount;
+        real_numberOfVoters = numberOfVoters;
+        real_totalFundAmount = totalFundAmount;
     }
-    
-    // refund for the voters who vote after auction finished.
+
+    /**
+    * @notice Close Auction. refund for the voters who vote after auction finished.
+    */
     function finishVoting() external payable onlyPrimary {
         state = 2; // set the state to 'passed'.
     }
@@ -100,23 +136,26 @@ contract Participant {
     }
     
     function auctionWinned() external onlyPrimary {
-        state = 3; // set the state to 'governance'
+      state = 3; // set the state to 'governance'
+
+      uint i;
+      for(i = 0; i < real_numberOfVoters; i++) {
+        uint256 governs = fundsByVoter[voters[i]] / 1000000;
+        totalGoverns += governs;
+        governsByVoter[voters[i]] = governs;
+      }
     }
     
     function getFundOfVoter(address voter) external view returns(uint256 fundAmount) {
-        fundAmount = fundsByVoter[voter] + f_fundsByVoter[voter];
+      fundAmount = fundsByVoter[voter] + f_fundsByVoter[voter];
     }
     
-    function getRealFundAmount() external view afterEnd returns (uint256) {
-        return f_totalFundAmount;
-    }
-    
-    function getRealNumberOfVoters() external view afterEnd returns (uint256) {
-        return f_numberOfVoters;
-    }
-    
-    function getRealVoteCount() external view afterEnd returns (uint256) {
-        return f_voteCount;
+    function getRealAuctionInfo() external view afterEnd returns (uint256, uint256, uint256) {
+      return (
+        real_totalFundAmount,
+        real_numberOfVoters,
+        real_voteCount
+      );
     }
     
     function getRealFundByVoter(address voter) external view afterEnd returns (uint256) {
@@ -132,7 +171,7 @@ contract Participant {
     }
     
     function reFundRemained() external {
-        require(state == 2, 'Only able to fund on passed state');
+        require(state != 1, 'Unable to refund while auction duration.');
         require(f_fundsByVoter[msg.sender] > 0, 'No fund for you.');
         payable(msg.sender).transfer(f_fundsByVoter[msg.sender]);
         f_fundsByVoter[msg.sender] = 0;
