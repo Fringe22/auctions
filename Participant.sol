@@ -135,21 +135,33 @@ contract Participant {
         state = 0; // set the state back to 'passed'
     }
     
+    /**
+     * @notice Won in the auction. Proceeds to `governane` state and mints governance tokens for contributers.
+     */
     function auctionWinned() external onlyPrimary {
       state = 3; // set the state to 'governance'
 
       uint i;
       for(i = 0; i < real_numberOfVoters; i++) {
-        uint256 governs = fundsByVoter[voters[i]] / 1000000;
+        uint256 governs = fundsByVoter[voters[i]] / 10000000000;
         totalGoverns += governs;
         governsByVoter[voters[i]] = governs;
       }
     }
     
+    /**
+     * @notice get fund amount of a voter during the auction.
+     * @param voter address to the voter
+     * @return fundAmount of the given voter
+     */
     function getFundOfVoter(address voter) external view returns(uint256 fundAmount) {
       fundAmount = fundsByVoter[voter] + f_fundsByVoter[voter];
     }
     
+    /**
+     * @notice returns auction information after the auction finished.
+     * @return total fund amount for the project and number of voters and vote count during the auction.
+     */
     function getRealAuctionInfo() external view afterEnd returns (uint256, uint256, uint256) {
       return (
         real_totalFundAmount,
@@ -158,10 +170,18 @@ contract Participant {
       );
     }
     
+    /**
+     * @notice retrievs the fund amount of a given voter to the project.
+     * @param voter address to the voter
+     */
     function getRealFundByVoter(address voter) external view afterEnd returns (uint256) {
         return fundsByVoter[voter];
     }
     
+    /**
+     * @notice refunds all the funds that voter contributes to the project during the auction open phase.
+       this would be happen in the case which the project failed in the auction
+     */
     function reFundAll() external {
         require(state == 0, 'Only able to fund on pending state');
         require(fundsByVoter[msg.sender] + f_fundsByVoter[msg.sender] > 0, 'No fund for you.');
@@ -170,6 +190,9 @@ contract Participant {
         f_fundsByVoter[msg.sender] = 0;
     }
     
+    /**
+     * @notice refunds the fund that voter votes during the auction but after the auction ends secretly.
+     */
     function reFundRemained() external {
         require(state != 1, 'Unable to refund while auction duration.');
         require(f_fundsByVoter[msg.sender] > 0, 'No fund for you.');
