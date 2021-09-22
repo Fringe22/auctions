@@ -7,39 +7,50 @@ pragma solidity ^0.8.0;
  */
 contract Participant {
     
-    struct Fund {
+    struct Fund_event {
         address voter;
         uint256 voteTime;
         uint256 value;
+        uint256 start_range;
+        uint256 end_range;
+    }
+
+    struct Fund {
+        uint256 amount;
+        uint256 start_range;
+        uint256 end_range;
     }
 
     /**
     * @notice describes whether it's type is private or community. false - community, true - private
     */
     bool public participant_type = false;
+    uint start_block;
+    uint end_block;
 
     /**
     * @notice Hold all funds that voters voted.
     */
-    Fund[] public funds;
+    Fund_event[] public funds;
 
     uint256 public voteCount = 0; // Number of votes until  the end of auction opening duration
-    uint256 private real_voteCount = 0; // Number of votes until the real end of auction
-    mapping(address => uint256) private fundsByVoter; // during auction duration
-    mapping(address => uint256) private f_fundsByVoter; // funds collected after real end of auction until closing phase.
+    mapping(address => Fund) private fundsByVoter; // during auction duration
     uint256 public totalFundAmount = 0;
-    uint256 private real_totalFundAmount = 0; // fundAmount that is collected by primary to choose winner
     address[] public voters;
     uint256 public numberOfVoters = 0;
-    uint256 private real_numberOfVoters = 0; // number of voters who are really partipated to the auction. (until real end of auction)
     
     address public manager;
     address public primary;
     string public name;
     string public metaURI;
-    uint public state; // 0 - pending, 1 - active, 2 - passed 3 - governance
-    uint256 private _finishedTime;
-    bool private _finished = false; // if the auction is finished (this means the secret end.)
+    uint public state; // 0 - pending, 1 - active, 2 - passed, 3 - governance
+
+    uint256 public auctionFinishTime = 0;
+    bool private _finalized = false; // if the auction is finished (this means the secret end.)
+    uint256 public finalTotalAmount = 0;
+    mapping(address => Fund) public finalFundByVoter;
+    address[] public finalVoters;
+    uint256 public finalNumOfVoters = 0;
 
     uint256 public totalGoverns = 0;
     mapping(address => uint256) public governsByVoter;
@@ -68,44 +79,50 @@ contract Participant {
     * @notice initialize the project with it's manager, project name, project type and link to additional metainfo.
     * @param creator The address to the manager(creator) of this project
     */
-    constructor(address creator, string memory _name, bool _type, string memory _metaURI ) {
+    constructor(address creator, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI ) {
         manager = creator;
         primary = msg.sender;
         name = _name;
         metaURI = _metaURI;
         participant_type = _type;
+        start_block = st_range;
+        end_block = end_range;
     }
 
     /**
     * @notice Vote funds to the project. if it is a private project, only the manager can vote to it.
     */
-    function vote() public votable payable {
+    function vote(uint256 st_range, uint256 end_range) public votable payable {
+        require(st_range < end_range, "End time must be bigger than start time");
+        require(st_range >= start_block, "Start range must be larger then the project's.");
+        require(end_range <= end_block, "End range must be lower then the project's.");
         if (participant_type == true) {
             require(msg.sender == manager, "This is private project. You can't vote to this project.");
         }
-        if (fundsByVoter[msg.sender] == 0 || f_fundsByVoter[msg.sender] == 0) {
+        Fund storage _userFund = fundsByVoter[msg.sender];
+        require((_userFund.end_range == 0) || (st_range <= _userFund.end_range && end_range >= _userFund.start_range));
+        if (_userFund.amount == 0) {
             voters.push(msg.sender);
             numberOfVoters++;
         }
-        if (_finished == false) {
-            fundsByVoter[msg.sender] += msg.value;
-        } else {
-            f_fundsByVoter[msg.sender] += msg.value;
-        }
+
+        _userFund.amount += msg.value;
+        if (st_range < _userFund.start_range) _userFund.start_range = st_range;
+        if (end_range > _userFund.end_range) _userFund.end_range = end_range;
+
         totalFundAmount += msg.value;
-        Fund memory newFund = Fund({
+
+        Fund_event memory newFund = Fund_event({
             voter: msg.sender,
             voteTime: block.timestamp,
-            value: msg.value
+            value: msg.value,
+            start_range: st_range,
+            end_range: end_range
         });
         funds.push(newFund);
         voteCount++;
     }
-    
-    function changeState(uint _state) public onlyPrimary {
-        state = _state;
-    }
-    
+        
     /**
     * @notice chain slot auction started. Voters are able to vote to the project.
     */
@@ -113,17 +130,6 @@ contract Participant {
         state = 1; // set the state to 'active' Only primary can do this.
     }
     
-    /**
-    * @notice Finish auction secretly. Only primary can do this.
-    */
-    function finishAuction(uint256 finishedTime_) external payable onlyPrimary {
-        _finished = true;
-        _finishedTime = finishedTime_;
-        real_voteCount = voteCount;
-        real_numberOfVoters = numberOfVoters;
-        real_totalFundAmount = totalFundAmount;
-    }
-
     /**
     * @notice Close Auction. refund for the voters who vote after auction finished.
     */
@@ -142,10 +148,10 @@ contract Participant {
       state = 3; // set the state to 'governance'
 
       uint i;
-      for(i = 0; i < real_numberOfVoters; i++) {
-        uint256 governs = fundsByVoter[voters[i]] / 10000000000;
+      for(i = 0; i < finalNumOfVoters; i++) {
+        uint256 governs = finalFundByVoter[finalVoters[i]].amount / 10000000000;
         totalGoverns += governs;
-        governsByVoter[voters[i]] = governs;
+        governsByVoter[finalVoters[i]] = governs;
       }
     }
     
@@ -155,27 +161,30 @@ contract Participant {
      * @return fundAmount of the given voter
      */
     function getFundOfVoter(address voter) external view returns(uint256 fundAmount) {
-      fundAmount = fundsByVoter[voter] + f_fundsByVoter[voter];
+      fundAmount = fundsByVoter[voter].amount;
     }
     
-    /**
-     * @notice returns auction information after the auction finished.
-     * @return total fund amount for the project and number of voters and vote count during the auction.
-     */
-    function getRealAuctionInfo() external view afterEnd returns (uint256, uint256, uint256) {
-      return (
-        real_totalFundAmount,
-        real_numberOfVoters,
-        real_voteCount
-      );
-    }
-    
-    /**
-     * @notice retrievs the fund amount of a given voter to the project.
-     * @param voter address to the voter
-     */
-    function getRealFundByVoter(address voter) external view afterEnd returns (uint256) {
-        return fundsByVoter[voter];
+    function finalizeAuction(uint256 _auctionFinishTime) external onlyPrimary returns (uint256) {
+        if (_finalized == true) {
+            return finalTotalAmount;
+        }
+        uint i = 0;
+        auctionFinishTime = _auctionFinishTime;
+        for (i = 0; i < voteCount; i++) {
+            Fund_event storage evt = funds[i];
+            if (evt.voteTime > auctionFinishTime) break;
+            finalTotalAmount += evt.value;
+            Fund storage fund = finalFundByVoter[evt.voter];
+            if (fund.amount == 0) {
+                finalVoters.push(evt.voter);
+                finalNumOfVoters ++;
+            }
+            fund.amount += evt.value;
+            if (fund.start_range > evt.start_range) fund.start_range = evt.start_range;
+            if (fund.end_range < evt.end_range) fund.end_range = evt.end_range;
+        }
+        _finalized = true;
+        return finalTotalAmount;
     }
     
     /**
@@ -184,10 +193,11 @@ contract Participant {
      */
     function reFundAll() external {
         require(state == 0, 'Only able to fund on pending state');
-        require(fundsByVoter[msg.sender] + f_fundsByVoter[msg.sender] > 0, 'No fund for you.');
-        payable(msg.sender).transfer(fundsByVoter[msg.sender] + f_fundsByVoter[msg.sender]);
-        fundsByVoter[msg.sender] = 0;
-        f_fundsByVoter[msg.sender] = 0;
+        Fund storage fund = finalFundByVoter[msg.sender];
+        require (fund.end_range < block.timestamp, 'Your fund is locked.');
+        require(fund.amount  > 0, 'No fund for you.');
+        payable(msg.sender).transfer(fund.amount);
+        fund.amount = 0;
     }
     
     /**
@@ -195,8 +205,10 @@ contract Participant {
      */
     function reFundRemained() external {
         require(state != 1, 'Unable to refund while auction duration.');
-        require(f_fundsByVoter[msg.sender] > 0, 'No fund for you.');
-        payable(msg.sender).transfer(f_fundsByVoter[msg.sender]);
-        f_fundsByVoter[msg.sender] = 0;
+        Fund storage _fund = fundsByVoter[msg.sender];
+        Fund storage __fund = finalFundByVoter[msg.sender];
+        require(_fund.amount - __fund.amount > 0, 'No fund for you.');
+        payable(msg.sender).transfer(_fund.amount - __fund.amount);
+        _fund.amount = 0;
     }
 }

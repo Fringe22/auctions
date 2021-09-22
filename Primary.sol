@@ -3,18 +3,29 @@ pragma solidity ^0.8.0;
 
 import './Participant.sol';
 
+import "@chainlink/contracts/src/v0.8/VRFConsumerBase.sol";
+
 /**
  * @title Primary
  * @dev This is a primary contract for cellchain slot candle auction. 
         Participants deploy their own participant contract through this contract.
         This starts and finishes auction, and selects the winner participant and mint slot NFT for it.
  */
-contract Primary {
+contract Primary is VRFConsumerBase {
   Participant[] public deployedParticipants;
   address public owner;
 
   address public nftContractAddress;
   address public winnerAddress;
+
+  bytes32 internal keyHash;
+  uint256 internal fee;
+
+  uint256 public auctionStartTime = 0;
+  uint256 public auctionEndTime = 0;
+  uint256 public auctionEndPhaseStartTime = 0;
+
+  uint256 public auctionFinishTime = 0;
 
   /**
    * @dev Throws if called by any account other than the owner.
@@ -27,9 +38,21 @@ contract Primary {
   /**
   * @param _nftContractAddress contract address to the `special contract` that manages slot NFTs.
   */
-  constructor(address _nftContractAddress) {
+  constructor(address _nftContractAddress) 
+    VRFConsumerBase(0xb3dCcb4Cf7a26f6cf6B120Cf5A73875B7BBc655B, 0x01BE23585060835E02B77ef475b0Cc51aA1e0709){
     owner = msg.sender;
     nftContractAddress = _nftContractAddress;
+    keyHash = 0x2ed0feb3e7fd2022120aa84fab1945545a9f2ffc9076fd6156fa96eaff4c1311;
+    fee = 0.1 * 10 ** 18;
+  }
+
+  function getRandomNumber() internal returns (bytes32 requestId) {
+    require(LINK.balanceOf(address(this)) >= fee, "Not enough LINK - fill contract with faucet");
+    return requestRandomness(keyHash, fee);
+  }
+
+  function fulfillRandomness(bytes32 requestId, uint256 randomness) internal override {
+    auctionFinishTime = auctionEndPhaseStartTime + (randomness % (auctionEndTime-auctionEndPhaseStartTime));
   }
 
   /**
@@ -38,8 +61,8 @@ contract Primary {
   * @param _type type of the project it could be primary or community.
   * @param _metaURI additional info for project like token name, bio for project, icon uri on ipfs etc.
   */
-  function createParticipant(string memory _name, bool _type, string memory _metaURI) public {
-    Participant newParticipant = new Participant(msg.sender, _name, _type, _metaURI);
+  function createParticipant(string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI) public {
+    Participant newParticipant = new Participant(msg.sender, _name, _type, st_range, end_range, _metaURI);
     deployedParticipants.push(newParticipant);
   }
 
@@ -55,22 +78,24 @@ contract Primary {
   /**
    * @notice starts candle auction for particular contract. only owner can do this.
    */
-  function startAuction(uint index) external onlyOwner {
-    deployedParticipants[index].startAuction();
+  function startAuction(uint256 startTime_, uint256 endTime_, uint256 endPhaseStartTime_) external onlyOwner {
+    auctionStartTime = startTime_;
+    auctionEndTime = endTime_;
+    auctionEndPhaseStartTime = endPhaseStartTime_;
+    uint i;
+    for (i = 0; i < deployedParticipants.length; i++)
+      deployedParticipants[i].startAuction();
   }
 
   /**
-   * @notice the candle has burnt out. the auction finishes privately. participants don't know about this.
+   * @notice auction has finished and it doesn't accept votes anymore.
+      It will determine the auction close time retroactively by choosing random moment during the ending phase duration.
    */
-  function finishAuction(uint index) external onlyOwner {
-    deployedParticipants[index].finishAuction(block.timestamp);
-  }
-
-  /**
-   * @notice the opening auction duration finishes and it doesn't accept votes anymore. The winner will be selected soon.
-   */
-  function finishVoting(uint index) external onlyOwner {
-    deployedParticipants[index].finishVoting();
+  function finishVoting() external onlyOwner {
+    uint i;
+    for (i = 0; i < deployedParticipants.length; i++)
+      deployedParticipants[i].finishVoting();
+    getRandomNumber();
   }
 
   /**
@@ -78,11 +103,12 @@ contract Primary {
             mints a NFT for winner.
   */
   function selectWinner() external {
+    require(auctionFinishTime != 0, 'Auction Finish Time is not determined yet.');
     uint winnerIndex = 0;
-    uint winnerFundAmount = -0;
-    uint i = 0;
-    for ( ; i < deployedParticipants.length; i++ ) {
-      (uint256 totalFundAmount, ,) = deployedParticipants[i].getRealAuctionInfo();
+    uint winnerFundAmount = 0;
+    uint i;
+    for ( i = 0 ; i < deployedParticipants.length; i++ ) {
+      uint256 totalFundAmount = deployedParticipants[i].finalizeAuction(auctionFinishTime);
       if (totalFundAmount > winnerFundAmount) {
         winnerIndex = i;
         winnerFundAmount = totalFundAmount;
