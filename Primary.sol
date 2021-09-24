@@ -4,6 +4,7 @@ pragma solidity ^0.8.0;
 import './Participant.sol';
 
 import "@chainlink/contracts/src/v0.8/VRFConsumerBase.sol";
+import "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 
 /**
  * @title Primary
@@ -16,7 +17,10 @@ contract Primary is VRFConsumerBase {
   address public owner;
 
   address public nftContractAddress;
-  address public winnerAddress;
+  address public winnerAddress = address(0);
+  string[] public ipfs_links;
+  uint256 public totalLinks = 0;
+  bool public nft_minted = false;
 
   bytes32 internal keyHash;
   uint256 internal fee;
@@ -26,6 +30,7 @@ contract Primary is VRFConsumerBase {
   uint256 public auctionEndPhaseStartTime = 0;
 
   uint256 public auctionFinishTime = 0;
+
 
   /**
    * @dev Throws if called by any account other than the owner.
@@ -79,6 +84,7 @@ contract Primary is VRFConsumerBase {
    * @notice starts candle auction for particular contract. only owner can do this.
    */
   function startAuction(uint256 startTime_, uint256 endTime_, uint256 endPhaseStartTime_) external onlyOwner {
+    require(deployedParticipants.length > 0, "No participants for the auction");
     auctionStartTime = startTime_;
     auctionEndTime = endTime_;
     auctionEndPhaseStartTime = endPhaseStartTime_;
@@ -123,10 +129,13 @@ contract Primary is VRFConsumerBase {
       }
     }
     winnerAddress = address(deployedParticipants[winnerIndex]);
-    mintNFTtoWinner();
   }
 
-  function mintNFTtoWinner() internal pure returns (uint) {
-    return 1;
+  function mintNFTtoWinner(string[] memory links) external onlyOwner {
+    require(winnerAddress != address(0), "Winner isn't selected yet");
+    require(nft_minted == false, "NFT already minted to the winner");
+    ipfs_links = links;
+    nft_minted = true;
+    totalLinks = ipfs_links.length;
   }
 }
