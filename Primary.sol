@@ -6,6 +6,11 @@ import './Participant.sol';
 import "@chainlink/contracts/src/v0.8/VRFConsumerBase.sol";
 import "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 
+abstract contract CellSlotsInterface {
+  function mint(uint256 slotId, address slotOwner) external payable virtual;
+  function burn(uint256 slotId) external payable virtual;
+}
+
 /**
  * @title Primary
  * @dev This is a primary contract for cellchain slot candle auction. 
@@ -17,10 +22,6 @@ contract Primary is VRFConsumerBase {
   address public owner;
 
   address public winnerAddress = address(0);
-  address public ownerOfNFT = address(0);
-  string[] public ipfs_links;
-  uint256 public totalLinks = 0;
-  bool public nft_minted = false;
 
   bytes32 internal keyHash;
   uint256 internal fee;
@@ -31,17 +32,16 @@ contract Primary is VRFConsumerBase {
 
   uint256 public auctionFinishTime = 0;
 
+  bool public isPrimary = true;
+
+  CellSlotsInterface public cellSlots;
+  uint256 public slotId = 0;
 
   /**
    * @dev Throws if called by any account other than the owner.
    */
   modifier onlyOwner() {
     require(msg.sender == owner);
-    _;
-  }
-
-  modifier onlyNFTOwner() {
-    require(msg.sender == ownerOfNFT);
     _;
   }
 
@@ -52,8 +52,11 @@ contract Primary is VRFConsumerBase {
     * Chainlink VRF Coordinator address: 0xb3dCcb4Cf7a26f6cf6B120Cf5A73875B7BBc655B
     * LINK token address:                0xa36085F69e2889c224210F603D836748e7dC0088
     * Key Hash: 0x2ed0feb3e7fd2022120aa84fab1945545a9f2ffc9076fd6156fa96eaff4c1311
+
+    * @param cellSlotsAddress_ Address of the cell slot NFT handle contract.
+    * @param slotId_ Unique id that identifies this slot on the whole CellFrame.
     */
-  constructor() 
+  constructor(address cellSlotsAddress_, uint256 slotId_) 
     VRFConsumerBase(
       0xb3dCcb4Cf7a26f6cf6B120Cf5A73875B7BBc655B, // VRF Coordinator
       0xa36085F69e2889c224210F603D836748e7dC0088 // LINK Token
@@ -61,6 +64,8 @@ contract Primary is VRFConsumerBase {
     owner = msg.sender;
     keyHash = 0x2ed0feb3e7fd2022120aa84fab1945545a9f2ffc9076fd6156fa96eaff4c1311;
     fee = 0.1 * 10 ** 18; // 0.1 LINK (Varies by network)
+    cellSlots = CellSlotsInterface(cellSlotsAddress_);
+    slotId = slotId_;
   }
 
   function getRandomNumber() internal returns (bytes32 requestId) {
@@ -68,7 +73,7 @@ contract Primary is VRFConsumerBase {
     return requestRandomness(keyHash, fee);
   }
 
-  function fulfillRandomness(bytes32 requestId, uint256 randomness) internal override {
+  function fulfillRandomness(bytes32 /*requestId*/, uint256 randomness) internal override {
     auctionFinishTime = auctionEndPhaseStartTime + (randomness % (auctionEndTime-auctionEndPhaseStartTime));
   }
 
@@ -95,7 +100,7 @@ contract Primary is VRFConsumerBase {
   /**
    * @notice starts candle auction for particular contract. only owner can do this.
    * @param startTime_ This is the time when the auction starts. Contributers can vote their funds from this time.
-   * @param endPhaseTime_ From this time, the auction can be finished. Nobody knows. It will be determined randomly after auction has finished.
+   * @param endPhaseStartTime_ From this time, the auction can be finished. Nobody knows. It will be determined randomly after auction has finished.
    */
   function startAuction(uint256 startTime_, uint256 endPhaseStartTime_) external onlyOwner {
     require(deployedParticipants.length > 0, "No participants for the auction");
@@ -112,6 +117,7 @@ contract Primary is VRFConsumerBase {
    * @param endTime_ Time that the auction was ended. The real finished time will be determined randomly between endPhaseTime and endTime.
    */
   function finishVoting(uint256 endTime_) external onlyOwner {
+    require(auctionStartTime != 0 && auctionEndPhaseStartTime != 0, "The auction did not started");
     auctionEndTime = endTime_;
     uint i;
     for (i = 0; i < deployedParticipants.length; i++)
@@ -144,34 +150,17 @@ contract Primary is VRFConsumerBase {
       }
     }
     winnerAddress = address(deployedParticipants[winnerIndex]);
-  }
 
-  /** 
-  * @param links Lists of IPFS link for the nft.
-  */
-  function mintNFTtoWinner(string[] memory links) external onlyOwner {
-    require(winnerAddress != address(0), "Winner isn't selected yet");
-    require(nft_minted == false, "NFT already minted to the winner");
-    ownerOfNFT = winnerAddress;
-    ipfs_links = links;
-    nft_minted = true;
-    totalLinks = ipfs_links.length;
+    cellSlots.mint(slotId, winnerAddress);
   }
 
   /**
-   * @notice The owner can set the NFT links.
+   * @notice Release the loaned slot. This slot will be free and can be auctioned again.
    */
-  function setIPFSLinks(string[] memory links) external onlyOwner {
-    ipfs_links = links;
-    totalLinks = ipfs_links.length;
-  }
-
-  /**
-   * @notice The slot NFT can be tradable. Transfer ownership to other.
-   */
-  function transferNFTOwnership(address newOwner) external onlyNFTOwner {
-    require(newOwner != address(0), "Owner address should be null");
-    ownerOfNFT = newOwner;
+  function releaseSlot() external onlyOwner {
+    require(winnerAddress != address(0), "The slot is not loaned now.");
+    winnerAddress = address(0);
+    cellSlots.burn(slotId);
   }
 
   /**
@@ -181,4 +170,13 @@ contract Primary is VRFConsumerBase {
     require(newOwner != address(0), "Owner address should be null");
     owner = newOwner;
   }
+
+  /**
+   * @notice Change the cellslots contract address
+   */
+  function setCellSlotsAddress(address newAddress) external onlyOwner {
+    require(newAddress != address(0), "Address could not be null");
+    cellSlots = CellSlotsInterface(newAddress);
+  }
+
 }
