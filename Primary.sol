@@ -46,12 +46,21 @@ contract Primary is VRFConsumerBase {
   }
 
   /**
-  */
+    * Constructor inherits VRFConsumerBase
+    * 
+    * Network: Rinkeby
+    * Chainlink VRF Coordinator address: 0xb3dCcb4Cf7a26f6cf6B120Cf5A73875B7BBc655B
+    * LINK token address:                0xa36085F69e2889c224210F603D836748e7dC0088
+    * Key Hash: 0x2ed0feb3e7fd2022120aa84fab1945545a9f2ffc9076fd6156fa96eaff4c1311
+    */
   constructor() 
-    VRFConsumerBase(0xb3dCcb4Cf7a26f6cf6B120Cf5A73875B7BBc655B, 0x01BE23585060835E02B77ef475b0Cc51aA1e0709){
+    VRFConsumerBase(
+      0xb3dCcb4Cf7a26f6cf6B120Cf5A73875B7BBc655B, // VRF Coordinator
+      0xa36085F69e2889c224210F603D836748e7dC0088 // LINK Token
+    ){
     owner = msg.sender;
     keyHash = 0x2ed0feb3e7fd2022120aa84fab1945545a9f2ffc9076fd6156fa96eaff4c1311;
-    fee = 0.1 * 10 ** 18;
+    fee = 0.1 * 10 ** 18; // 0.1 LINK (Varies by network)
   }
 
   function getRandomNumber() internal returns (bytes32 requestId) {
@@ -85,11 +94,12 @@ contract Primary is VRFConsumerBase {
 
   /**
    * @notice starts candle auction for particular contract. only owner can do this.
+   * @param startTime_ This is the time when the auction starts. Contributers can vote their funds from this time.
+   * @param endPhaseTime_ From this time, the auction can be finished. Nobody knows. It will be determined randomly after auction has finished.
    */
-  function startAuction(uint256 startTime_, uint256 endTime_, uint256 endPhaseStartTime_) external onlyOwner {
+  function startAuction(uint256 startTime_, uint256 endPhaseStartTime_) external onlyOwner {
     require(deployedParticipants.length > 0, "No participants for the auction");
     auctionStartTime = startTime_;
-    auctionEndTime = endTime_;
     auctionEndPhaseStartTime = endPhaseStartTime_;
     uint i;
     for (i = 0; i < deployedParticipants.length; i++)
@@ -99,8 +109,10 @@ contract Primary is VRFConsumerBase {
   /**
    * @notice auction has finished and it doesn't accept votes anymore.
       It will determine the auction close time retroactively by choosing random moment during the ending phase duration.
+   * @param endTime_ Time that the auction was ended. The real finished time will be determined randomly between endPhaseTime and endTime.
    */
-  function finishVoting() external onlyOwner {
+  function finishVoting(uint256 endTime_) external onlyOwner {
+    auctionEndTime = endTime_;
     uint i;
     for (i = 0; i < deployedParticipants.length; i++)
       deployedParticipants[i].finishVoting();
