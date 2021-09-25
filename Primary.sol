@@ -16,8 +16,8 @@ contract Primary is VRFConsumerBase {
   Participant[] public deployedParticipants;
   address public owner;
 
-  address public nftContractAddress;
   address public winnerAddress = address(0);
+  address public ownerOfNFT = address(0);
   string[] public ipfs_links;
   uint256 public totalLinks = 0;
   bool public nft_minted = false;
@@ -40,13 +40,16 @@ contract Primary is VRFConsumerBase {
     _;
   }
 
+  modifier onlyNFTOwner() {
+    require(msg.sender == ownerOfNFT);
+    _;
+  }
+
   /**
-  * @param _nftContractAddress contract address to the `special contract` that manages slot NFTs.
   */
-  constructor(address _nftContractAddress) 
+  constructor() 
     VRFConsumerBase(0xb3dCcb4Cf7a26f6cf6B120Cf5A73875B7BBc655B, 0x01BE23585060835E02B77ef475b0Cc51aA1e0709){
     owner = msg.sender;
-    nftContractAddress = _nftContractAddress;
     keyHash = 0x2ed0feb3e7fd2022120aa84fab1945545a9f2ffc9076fd6156fa96eaff4c1311;
     fee = 0.1 * 10 ** 18;
   }
@@ -131,11 +134,39 @@ contract Primary is VRFConsumerBase {
     winnerAddress = address(deployedParticipants[winnerIndex]);
   }
 
+  /** 
+  * @param links Lists of IPFS link for the nft.
+  */
   function mintNFTtoWinner(string[] memory links) external onlyOwner {
     require(winnerAddress != address(0), "Winner isn't selected yet");
     require(nft_minted == false, "NFT already minted to the winner");
+    ownerOfNFT = winnerAddress;
     ipfs_links = links;
     nft_minted = true;
     totalLinks = ipfs_links.length;
+  }
+
+  /**
+   * @notice The owner can set the NFT links.
+   */
+  function setIPFSLinks(string[] memory links) external onlyOwner {
+    ipfs_links = links;
+    totalLinks = ipfs_links.length;
+  }
+
+  /**
+   * @notice The slot NFT can be tradable. Transfer ownership to other.
+   */
+  function transferNFTOwnership(address newOwner) external onlyNFTOwner {
+    require(newOwner != address(0), "Owner address should be null");
+    ownerOfNFT = newOwner;
+  }
+
+  /**
+   * @notice Transfer the ownership of the primary contract.
+   */
+  function transferOwnership(address newOwner) external onlyOwner {
+    require(newOwner != address(0), "Owner address should be null");
+    owner = newOwner;
   }
 }
