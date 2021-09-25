@@ -30,12 +30,12 @@ contract CellSlots is ERC721Enumerable, Ownable {
 
     require(slotOwner != address(0), "Owner address could not be null.");
     // checks if the given slot NFT exists.
-    require(ownerOf(slotId) == address(0), "Slot NFT is already minted.");
+    require(_exists(slotId) == false, "Slot NFT is already minted.");
     _mint(slotOwner, slotId);
   }
 
   function burn(uint256 slotId) external payable onlyPrimary {
-    require(ownerOf(slotId) != address(0), "Slot NFT does not exist");
+    require(_exists(slotId) == true, "Slot NFT does not exist");
     _burn(slotId);
   }
 
