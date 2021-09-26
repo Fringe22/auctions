@@ -18,6 +18,18 @@ abstract contract CellSlotsInterface {
         This starts and finishes auction, and selects the winner participant and mint slot NFT for it.
  */
 contract Primary is VRFConsumerBase {
+
+  struct Application {
+    uint256 applyTime;
+    bool approved;
+    bool declined;
+  }
+
+  uint256 public numOfApplicants = 0;
+  address[] public applicants;
+  mapping(address => Application) applications;
+  uint256 public constant PLEDGE_AMOUNT = 10;  
+
   Participant[] public deployedParticipants;
   address public owner;
 
@@ -78,12 +90,59 @@ contract Primary is VRFConsumerBase {
   }
 
   /**
+   * @notice Applicants who want to own the slot should apply for the slot auction with pledge.
+   */
+  function applyTo() external payable {
+    require(msg.value == PLEDGE_AMOUNT, "The pledge should be PLEDGE_AMOUNT.");
+    require(applications[msg.sender].applyTime == 0, "Already applied.");
+    applicants.push(msg.sender);
+    applications[msg.sender] = Application({
+      applyTime: block.timestamp,
+      approved: false,
+      declined: false
+    });
+    numOfApplicants++;
+  }
+
+  /**
+   * @notice Owner can approve or decline the applications. Approved applications can participate in the auction.
+      The pledge will return back to applicant.
+   */
+  function approve(address applicant) external payable onlyOwner {
+    require(applications[applicant].applyTime != 0, "This applicant did not apply.");
+    applications[applicant].approved = true;
+    applications[applicant].declined = false;
+    payable(applicant).transfer(PLEDGE_AMOUNT);
+  }
+
+  /**
+   * @notice Owner can approve or decline the applications. Declined applications can't participate in the auction.
+   */
+  function decline(address applicant) external payable onlyOwner {
+    require(applications[applicant].applyTime != 0, "This applicant did not apply.");
+    applications[applicant].declined = true;
+    applications[applicant].approved = false;
+    payable(applicant).transfer(PLEDGE_AMOUNT);
+  }
+
+  /**
+   * @notice If the owner doesn't approve or decline the project for two weeks, the pledge goes back to the applicant.
+   */
+  function claimBack() external payable {
+    require(applications[msg.sender].applyTime != 0, "This applicant did not apply.");
+    require(applications[msg.sender].approved == false && applications[msg.sender].declined == false, 
+          "Your application has already approved or declined");
+    payable(msg.sender).transfer(PLEDGE_AMOUNT);
+  }
+
+  /**
   * @notice A participant deploys it's own contract to participate in the auction.
   * @param _name name of the participant project
   * @param _type type of the project it could be primary or community.
   * @param _metaURI additional info for project like token name, bio for project, icon uri on ipfs etc.
   */
   function createParticipant(string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI) public {
+    require(applications[msg.sender].approved == true, "Only approved applicants can participate in the auction");
     Participant newParticipant = new Participant(msg.sender, _name, _type, st_range, end_range, _metaURI);
     deployedParticipants.push(newParticipant);
   }
