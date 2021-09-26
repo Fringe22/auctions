@@ -132,13 +132,13 @@ contract Primary is VRFConsumerBase {
   function selectWinner() external {
     require(auctionFinishTime != 0, 'Auction Finish Time is not determined yet.');
     uint winnerIndex = 0;
-    uint winnerFundAmount = 0;
+    uint winnerScore = 0;
     uint i;
     for ( i = 0 ; i < deployedParticipants.length; i++ ) {
-      uint256 totalFundAmount = deployedParticipants[i].finalizeAuction(auctionFinishTime);
-      if (totalFundAmount > winnerFundAmount) {
+      uint256 totalScore = deployedParticipants[i].finalizeAuction(auctionFinishTime);
+      if (totalScore > winnerScore) {
         winnerIndex = i;
-        winnerFundAmount = totalFundAmount;
+        winnerScore = totalScore;
       }
     }
 

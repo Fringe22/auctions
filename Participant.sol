@@ -16,9 +16,10 @@ contract Participant {
     }
 
     struct Fund {
-        uint256 amount;
+        uint256 score;
         uint256 start_range;
         uint256 end_range;
+        uint256 amount;
     }
 
     /**
@@ -35,7 +36,7 @@ contract Participant {
 
     uint256 public voteCount = 0; // Number of votes until  the end of auction opening duration
     mapping(address => Fund) private fundsByVoter; // during auction duration
-    uint256 public totalFundAmount = 0;
+    uint256 public totalScore = 0;
     address[] public voters;
     uint256 public numberOfVoters = 0;
     
@@ -47,7 +48,7 @@ contract Participant {
 
     uint256 public auctionFinishTime = 0;
     bool private _finalized = false; // if the auction is finished (this means the secret end.)
-    uint256 public finalTotalAmount = 0;
+    uint256 public finalTotalScore = 0;
     mapping(address => Fund) public finalFundByVoter;
     address[] public finalVoters;
     uint256 public finalNumOfVoters = 0;
@@ -101,17 +102,19 @@ contract Participant {
         }
         Fund storage _userFund = fundsByVoter[msg.sender];
         require((_userFund.end_range == 0) || (st_range <= _userFund.end_range && end_range >= _userFund.start_range));
-        if (_userFund.amount == 0) {
+        if (_userFund.score == 0) {
             voters.push(msg.sender);
             numberOfVoters++;
         }
 
+        uint256 score = msg.value * (end_range - st_range);
+        _userFund.score += score;
         _userFund.amount += msg.value;
         if (st_range < _userFund.start_range) _userFund.start_range = st_range;
         if (end_range > _userFund.end_range) _userFund.end_range = end_range;
 
-        totalFundAmount += msg.value;
-
+        totalScore += score;
+        
         Fund_event memory newFund = Fund_event({
             voter: msg.sender,
             voteTime: block.timestamp,
@@ -149,7 +152,7 @@ contract Participant {
 
       uint i;
       for(i = 0; i < finalNumOfVoters; i++) {
-        uint256 governs = finalFundByVoter[finalVoters[i]].amount / 10000000000;
+        uint256 governs = finalFundByVoter[finalVoters[i]].score;
         totalGoverns += governs;
         governsByVoter[finalVoters[i]] = governs;
       }
@@ -158,33 +161,34 @@ contract Participant {
     /**
      * @notice get fund amount of a voter during the auction.
      * @param voter address to the voter
-     * @return fundAmount of the given voter
+     * @return score of the given voter
      */
-    function getFundOfVoter(address voter) external view returns(uint256 fundAmount) {
-      fundAmount = fundsByVoter[voter].amount;
+    function getScoreOfVoter(address voter) external view returns(uint256 score) {
+      score = fundsByVoter[voter].score;
     }
     
     function finalizeAuction(uint256 _auctionFinishTime) external onlyPrimary returns (uint256) {
         if (_finalized == true) {
-            return finalTotalAmount;
+            return finalTotalScore;
         }
         uint i = 0;
         auctionFinishTime = _auctionFinishTime;
         for (i = 0; i < voteCount; i++) {
             Fund_event storage evt = funds[i];
             if (evt.voteTime > auctionFinishTime) break;
-            finalTotalAmount += evt.value;
+            finalTotalScore += evt.value*(evt.end_range - evt.start_range);
             Fund storage fund = finalFundByVoter[evt.voter];
-            if (fund.amount == 0) {
+            if (fund.score == 0) {
                 finalVoters.push(evt.voter);
                 finalNumOfVoters ++;
             }
+            fund.score += evt.value * (evt.end_range - evt.start_range);
             fund.amount += evt.value;
             if (fund.start_range > evt.start_range) fund.start_range = evt.start_range;
             if (fund.end_range < evt.end_range) fund.end_range = evt.end_range;
         }
         _finalized = true;
-        return finalTotalAmount;
+        return finalTotalScore;
     }
     
     /**
