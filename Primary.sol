@@ -20,6 +20,12 @@ abstract contract CellSlotsInterface {
 contract Primary is VRFConsumerBase {
 
   struct Application {
+    string project_name;
+    bool project_type;
+    string link;
+    string brief;
+    uint256 start_range;
+    uint256 end_range;
     uint256 applyTime;
     bool approved;
     bool declined;
@@ -48,6 +54,7 @@ contract Primary is VRFConsumerBase {
 
   CellSlotsInterface public cellSlots;
   uint256 public slotId = 0;
+  address public slotOwner = address(0);
 
   /**
    * @dev Throws if called by any account other than the owner.
@@ -92,11 +99,17 @@ contract Primary is VRFConsumerBase {
   /**
    * @notice Applicants who want to own the slot should apply for the slot auction with pledge.
    */
-  function applyTo() external payable {
+  function applyTo(string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, string memory _bio) external payable {
     require(msg.value == PLEDGE_AMOUNT, "The pledge should be PLEDGE_AMOUNT.");
     require(applications[msg.sender].applyTime == 0, "Already applied.");
     applicants.push(msg.sender);
     applications[msg.sender] = Application({
+      project_name: _name,
+      project_type: _type,
+      link: _metaURI,
+      brief: _bio,
+      start_range: st_range,
+      end_range: end_range,
       applyTime: block.timestamp,
       approved: false,
       declined: false
@@ -141,9 +154,8 @@ contract Primary is VRFConsumerBase {
   * @param _type type of the project it could be primary or community.
   * @param _metaURI additional info for project like token name, bio for project, icon uri on ipfs etc.
   */
-  function createParticipant(string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI) public {
-    require(applications[msg.sender].approved == true, "Only approved applicants can participate in the auction");
-    Participant newParticipant = new Participant(msg.sender, _name, _type, st_range, end_range, _metaURI);
+  function createParticipant(address _participant, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, string memory _bio) external onlyOwner {
+    Participant newParticipant = new Participant(_participant, _name, _type, st_range, end_range, _metaURI, _bio);
     deployedParticipants.push(newParticipant);
   }
 
@@ -209,16 +221,20 @@ contract Primary is VRFConsumerBase {
       }
     }
     winnerAddress = address(deployedParticipants[winnerIndex]);
+    mintSlotTo(slotId, winnerAddress);
+  }
 
-    cellSlots.mint(slotId, winnerAddress);
+  function mintSlotTo(uint256 _slotId, address ownerAddress) public {
+    slotOwner = ownerAddress;
+    cellSlots.mint(_slotId, slotOwner);
   }
 
   /**
    * @notice Release the loaned slot. This slot will be free and can be auctioned again.
    */
   function releaseSlot() external onlyOwner {
-    require(winnerAddress != address(0), "The slot is not loaned now.");
-    winnerAddress = address(0);
+    require(slotOwner != address(0), "The slot is not loaned now.");
+    slotOwner = address(0);
     cellSlots.burn(slotId);
   }
 

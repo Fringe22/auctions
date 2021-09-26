@@ -44,6 +44,7 @@ contract Participant {
     address public primary;
     string public name;
     string public metaURI;
+    string public brief;
     uint public state; // 0 - pending, 1 - active, 2 - passed, 3 - governance
 
     uint256 public auctionFinishTime = 0;
@@ -80,7 +81,7 @@ contract Participant {
     * @notice initialize the project with it's manager, project name, project type and link to additional metainfo.
     * @param creator The address to the manager(creator) of this project
     */
-    constructor(address creator, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI ) {
+    constructor(address creator, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, string memory _bio ) {
         manager = creator;
         primary = msg.sender;
         name = _name;
@@ -88,6 +89,7 @@ contract Participant {
         participant_type = _type;
         start_block = st_range;
         end_block = end_range;
+        brief = _bio;
     }
 
     /**
