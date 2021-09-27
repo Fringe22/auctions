@@ -45,7 +45,7 @@ contract Participant {
     string public name;
     string public metaURI;
     string public brief;
-    uint public state; // 0 - pending, 1 - active, 2 - passed, 3 - governance
+    uint public state; // 0 - pending, 1 - active, 3 - governance
 
     uint256 public auctionFinishTime = 0;
     bool private _finalized = false; // if the auction is finished (this means the secret end.)
@@ -96,6 +96,7 @@ contract Participant {
     * @notice Vote funds to the project. if it is a private project, only the manager can vote to it.
     */
     function vote(uint256 st_range, uint256 end_range) public votable payable {
+        require(state == 1, "You can only vote while the auction is in active.");
         require(st_range < end_range, "End time must be bigger than start time");
         require(st_range >= start_block, "Start range must be larger then the project's.");
         require(end_range <= end_block, "End range must be lower then the project's.");
@@ -133,13 +134,6 @@ contract Participant {
     */
     function startAuction() external onlyPrimary {
         state = 1; // set the state to 'active' Only primary can do this.
-    }
-    
-    /**
-    * @notice Close Auction. refund for the voters who vote after auction finished.
-    */
-    function finishVoting() external payable onlyPrimary {
-        state = 2; // set the state to 'passed'.
     }
     
     function auctionFailed() external onlyPrimary {

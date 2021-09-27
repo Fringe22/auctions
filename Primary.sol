@@ -190,9 +190,6 @@ contract Primary is VRFConsumerBase {
   function finishVoting(uint256 endTime_) external onlyOwner {
     require(auctionStartTime != 0 && auctionEndPhaseStartTime != 0, "The auction did not started");
     auctionEndTime = endTime_;
-    uint i;
-    for (i = 0; i < deployedParticipants.length; i++)
-      deployedParticipants[i].finishVoting();
     getRandomNumber();
   }
 
