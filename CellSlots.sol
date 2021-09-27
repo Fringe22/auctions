@@ -21,7 +21,7 @@ contract CellSlots is ERC721Enumerable, Ownable {
   }
 
   constructor() 
-    ERC721("CellChainNFT", "SLOT")  {
+    ERC721("Cellframe Network ChainSlot NFT", "CellSlot")  {
     setBaseURI("https://ipfs.io/ipfs/QmS63wPgfr44trva1mrQ5yDrvhqbAfHGp48SaBfbRyKuXi/");
 
   }
