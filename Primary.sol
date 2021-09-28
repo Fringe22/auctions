@@ -71,18 +71,25 @@ contract Primary is VRFConsumerBase {
     * Chainlink VRF Coordinator address: 0xb3dCcb4Cf7a26f6cf6B120Cf5A73875B7BBc655B
     * LINK token address:                0xa36085F69e2889c224210F603D836748e7dC0088
     * Key Hash: 0x2ed0feb3e7fd2022120aa84fab1945545a9f2ffc9076fd6156fa96eaff4c1311
+    * fee : 0.1 LINK
+
+    * Network: Ropsten
+    * Chainlink VRF Coordinator address: 0xf720CF1B963e0e7bE9F58fd471EFa67e7bF00cfb 
+    * LINK token address: 0x20fE562d797A42Dcb3399062AE9546cd06f63280
+    * Key Hash: 0xced103054e349b8dfb51352f0f8fa9b5d20dde3d06f9f43cb2b85bc64b238205
+    * Key Hash: 1 LINK
 
     * @param cellSlotsAddress_ Address of the cell slot NFT handle contract.
     * @param slotId_ Unique id that identifies this slot on the whole CellFrame.
     */
   constructor(address cellSlotsAddress_, uint256 slotId_) 
     VRFConsumerBase(
-      0xb3dCcb4Cf7a26f6cf6B120Cf5A73875B7BBc655B, // VRF Coordinator
-      0xa36085F69e2889c224210F603D836748e7dC0088 // LINK Token
+      0xf720CF1B963e0e7bE9F58fd471EFa67e7bF00cfb, // VRF Coordinator
+      0x20fE562d797A42Dcb3399062AE9546cd06f63280 // LINK Token
     ){
     owner = msg.sender;
-    keyHash = 0x2ed0feb3e7fd2022120aa84fab1945545a9f2ffc9076fd6156fa96eaff4c1311;
-    fee = 0.1 * 10 ** 18; // 0.1 LINK (Varies by network)
+    keyHash = 0xced103054e349b8dfb51352f0f8fa9b5d20dde3d06f9f43cb2b85bc64b238205;
+    fee = 1 * 10 ** 18; // 1 LINK (Varies by network)
     cellSlots = CellSlotsInterface(cellSlotsAddress_);
     slotId = slotId_;
   }
