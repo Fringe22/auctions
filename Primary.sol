@@ -52,6 +52,8 @@ contract Primary is VRFConsumerBase {
 
   bool public isPrimary = true;
 
+  uint256 public minimalCellSlotPrice = 0;
+
   CellSlotsInterface public cellSlots;
   uint256 public slotId = 0;
   address public slotOwner = address(0);
@@ -207,7 +209,7 @@ contract Primary is VRFConsumerBase {
   function selectWinner() external {
     require(auctionFinishTime != 0, 'Auction Finish Time is not determined yet.');
     uint winnerIndex = 0;
-    uint winnerScore = 0;
+    uint256 winnerScore = 0;
     uint i;
     for ( i = 0 ; i < deployedParticipants.length; i++ ) {
       uint256 totalScore = deployedParticipants[i].finalizeAuction(auctionFinishTime);
@@ -217,6 +219,7 @@ contract Primary is VRFConsumerBase {
       }
     }
 
+    require(winnerScore >= minimalCellSlotPrice, "No one collected more than the minimal score.");
     for (i = 0; i < deployedParticipants.length; i++) {
       if (i == winnerIndex) {
         deployedParticipants[i].auctionWinned();
@@ -256,6 +259,11 @@ contract Primary is VRFConsumerBase {
   function setCellSlotsAddress(address newAddress) external onlyOwner {
     require(newAddress != address(0), "Address could not be null");
     cellSlots = CellSlotsInterface(newAddress);
+  }
+
+  function setMinimalCellSlotPrice(uint256 price) external onlyOwner {
+    require(price > 0, "The price should be larger than 0.");
+    minimalCellSlotPrice = price;
   }
 
 }
