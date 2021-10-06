@@ -7,7 +7,7 @@ import "@chainlink/contracts/src/v0.8/VRFConsumerBase.sol";
 import "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 
 abstract contract CellSlotsInterface {
-  function mint(uint256 slotId, address slotOwner) external payable virtual;
+  function mint(uint256 slotId, address slotOwner, uint256 rank) external payable virtual;
   function burn(uint256 slotId) external payable virtual;
 }
 
@@ -33,7 +33,7 @@ contract Primary is VRFConsumerBase {
 
   uint256 public numOfApplicants = 0;
   address[] public applicants;
-  mapping(address => Application) applications;
+  mapping(address => Application) public applications;
   uint256 public constant PLEDGE_AMOUNT = 10;  
 
   Participant[] public deployedParticipants;
@@ -57,6 +57,8 @@ contract Primary is VRFConsumerBase {
   CellSlotsInterface public cellSlots;
   uint256 public slotId = 0;
   address public slotOwner = address(0);
+
+  uint256 public maxRange;
 
   /**
    * @dev Throws if called by any account other than the owner.
@@ -84,11 +86,13 @@ contract Primary is VRFConsumerBase {
     * @param cellSlotsAddress_ Address of the cell slot NFT handle contract.
     * @param slotId_ Unique id that identifies this slot on the whole CellFrame.
     */
-  constructor(address cellSlotsAddress_, uint256 slotId_) 
+  constructor(address cellSlotsAddress_, uint256 slotId_, uint256 maxRange_ ) 
     VRFConsumerBase(
       0xf720CF1B963e0e7bE9F58fd471EFa67e7bF00cfb, // VRF Coordinator
       0x20fE562d797A42Dcb3399062AE9546cd06f63280 // LINK Token
     ){
+    require(maxRange_ >= 1 && maxRange_ <= 8, 'The range should be between 1 and 8.');
+    maxRange = maxRange_;
     owner = msg.sender;
     keyHash = 0xced103054e349b8dfb51352f0f8fa9b5d20dde3d06f9f43cb2b85bc64b238205;
     fee = 1 * 10 ** 18; // 1 LINK (Varies by network)
@@ -109,6 +113,7 @@ contract Primary is VRFConsumerBase {
    * @notice Applicants who want to own the slot should apply for the slot auction with pledge.
    */
   function applyTo(string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, string memory _bio) external payable {
+    require(end_range >= st_range && st_range >= 1 && end_range <= maxRange, 'Range not correct!!');
     require(msg.value == PLEDGE_AMOUNT, "The pledge should be PLEDGE_AMOUNT.");
     require(applications[msg.sender].applyTime == 0, "Already applied.");
     applicants.push(msg.sender);
@@ -144,6 +149,7 @@ contract Primary is VRFConsumerBase {
     require(applications[applicant].applyTime != 0, "This applicant did not apply.");
     applications[applicant].declined = true;
     applications[applicant].approved = false;
+    delete applications[applicant];
     payable(applicant).transfer(PLEDGE_AMOUNT);
   }
 
@@ -154,6 +160,7 @@ contract Primary is VRFConsumerBase {
     require(applications[msg.sender].applyTime != 0, "This applicant did not apply.");
     require(applications[msg.sender].approved == false && applications[msg.sender].declined == false, 
           "Your application has already approved or declined");
+    delete applications[msg.sender];
     payable(msg.sender).transfer(PLEDGE_AMOUNT);
   }
 
@@ -228,12 +235,14 @@ contract Primary is VRFConsumerBase {
       }
     }
     winnerAddress = address(deployedParticipants[winnerIndex]);
-    mintSlotTo(slotId, winnerAddress);
+    Application storage winnerApplication = applications[winnerAddress];
+    uint256 rank = winnerApplication.end_range - winnerApplication.start_range + 1;
+    mintSlotTo(slotId, winnerAddress, rank);
   }
 
-  function mintSlotTo(uint256 _slotId, address ownerAddress) public {
+  function mintSlotTo(uint256 _slotId, address ownerAddress, uint256 rank) public {
     slotOwner = ownerAddress;
-    cellSlots.mint(_slotId, slotOwner);
+    cellSlots.mint(_slotId, slotOwner, rank);
   }
 
   /**

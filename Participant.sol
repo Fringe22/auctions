@@ -23,7 +23,7 @@ contract Participant {
     }
 
     /**
-    * @notice describes whether it's type is private or community. false - community, true - private
+    * @notice describes whether it's type is private or community. true - community, false - private
     */
     bool public participant_type = false;
     uint start_block;
@@ -100,7 +100,8 @@ contract Participant {
         require(st_range < end_range, "End time must be bigger than start time");
         require(st_range >= start_block, "Start range must be larger then the project's.");
         require(end_range <= end_block, "End range must be lower then the project's.");
-        if (participant_type == true) {
+        require(msg.value > 0, "You should vote at least more than 0");
+        if (participant_type == false) {
             require(msg.sender == manager, "This is private project. You can't vote to this project.");
         }
         Fund storage _userFund = fundsByVoter[msg.sender];
@@ -110,7 +111,7 @@ contract Participant {
             numberOfVoters++;
         }
 
-        uint256 score = msg.value * (end_range - st_range);
+        uint256 score = msg.value * (end_range - st_range + 1);
         _userFund.score += score;
         _userFund.amount += msg.value;
         if (st_range < _userFund.start_range) _userFund.start_range = st_range;
@@ -210,5 +211,18 @@ contract Participant {
         require(_fund.amount - __fund.amount > 0, 'No fund for you.');
         payable(msg.sender).transfer(_fund.amount - __fund.amount);
         _fund.amount = 0;
+    }
+
+    function getParticipantInfo() view external returns (uint256 last_score, address bidder, bool isCrowdloan, uint256 st_rng, uint256 end_rng, uint256 totalValue) {
+        last_score = 0;
+        if (voteCount > 0) { 
+            Fund_event storage last_bid = funds[voteCount-1];
+            last_score = last_bid.value * (last_bid.end_range-last_bid.start_range+1);
+            bidder = last_bid.voter;
+        }
+        st_rng = start_block;
+        end_rng = end_block;
+        isCrowdloan = participant_type;
+        totalValue = totalScore;
     }
 }
