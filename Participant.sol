@@ -29,6 +29,9 @@ contract Participant {
     uint start_block;
     uint end_block;
 
+    bool isBlocked = false;
+    bool blockedType = false;
+
     /**
     * @notice Hold all funds that voters voted.
     */
@@ -97,7 +100,7 @@ contract Participant {
     */
     function vote(uint256 st_range, uint256 end_range) public votable payable {
         require(state == 1, "You can only vote while the auction is in active.");
-        require(st_range < end_range, "End time must be bigger than start time");
+        require(st_range <= end_range, "End time must be bigger than start time");
         require(st_range >= start_block, "Start range must be larger then the project's.");
         require(end_range <= end_block, "End range must be lower then the project's.");
         require(msg.value > 0, "You should vote at least more than 0");
@@ -154,6 +157,11 @@ contract Participant {
         governsByVoter[finalVoters[i]] = governs;
       }
     }
+
+    function blocked(bool blockedType_) external onlyPrimary {
+        isBlocked = true;
+        blockedType = blockedType_;
+    }
     
     /**
      * @notice get fund amount of a voter during the auction.
@@ -194,6 +202,7 @@ contract Participant {
      */
     function reFundAll() external {
         require(state == 0, 'Only able to fund on pending state');
+        require(isBlocked == false || blockedType == false, 'This project has blocked. You can not reclaim.');
         Fund storage fund = finalFundByVoter[msg.sender];
         require (fund.end_range < block.timestamp, 'Your fund is locked.');
         require(fund.amount  > 0, 'No fund for you.');
@@ -205,6 +214,7 @@ contract Participant {
      * @notice refunds the fund that voter votes during the auction but after the auction ends secretly.
      */
     function reFundRemained() external {
+        require(isBlocked == false || blockedType == false, 'This project has blocked. You can not reclaim.');
         require(state != 1, 'Unable to refund while auction duration.');
         Fund storage _fund = fundsByVoter[msg.sender];
         Fund storage __fund = finalFundByVoter[msg.sender];
@@ -213,7 +223,7 @@ contract Participant {
         _fund.amount = 0;
     }
 
-    function getParticipantInfo() view external returns (uint256 last_score, address bidder, bool isCrowdloan, uint256 st_rng, uint256 end_rng, uint256 totalValue) {
+    function getParticipantInfo() view external returns (uint256 last_score, address bidder, bool isCrowdloan, uint256 st_rng, uint256 end_rng, uint256 totalValue, string memory project_name, address owner, string memory bio, string memory uri) {
         last_score = 0;
         if (voteCount > 0) { 
             Fund_event storage last_bid = funds[voteCount-1];
@@ -224,5 +234,9 @@ contract Participant {
         end_rng = end_block;
         isCrowdloan = participant_type;
         totalValue = totalScore;
+        project_name = name;
+        owner = manager; 
+        bio = brief;
+        uri = metaURI;
     }
 }

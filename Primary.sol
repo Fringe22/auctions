@@ -7,7 +7,7 @@ import "@chainlink/contracts/src/v0.8/VRFConsumerBase.sol";
 import "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 
 abstract contract CellSlotsInterface {
-  function mint(uint256 slotId, address slotOwner, uint256 rank) external payable virtual;
+  function mint(address slotOwner, uint256 rank) external payable virtual;
   function burn(uint256 slotId) external payable virtual;
 }
 
@@ -27,19 +27,28 @@ contract Primary is VRFConsumerBase {
     uint256 start_range;
     uint256 end_range;
     uint256 applyTime;
-    bool approved;
-    bool declined;
+    int state; //0 - not viewed, 1 - approved, 2 - declined, 3 - blocked
   }
 
-  uint256 public numOfApplicants = 0;
-  address[] public applicants;
-  mapping(address => Application) public applications;
+  struct Auction {
+    uint256 numOfApplicants;
+    address[] applicants;
+    mapping(address => Application) applications;
+    mapping(address => uint256) managerIndex;
+    Participant[] deployedParticipants;
+    uint256 maxRange;
+    uint256 minimalCellSlotPrice;
+    uint256 auctionState; // 0 - NO, 1 - pending, 2 - on auction, 3 - finished, 4 - winner selected
+  }
+
+  Participant[][] public passedAuctions;
+  address[] public winnerParticipants;
+
+  Auction[2] public auctions;
+  uint private actIdx = 0;
+
   uint256 public constant PLEDGE_AMOUNT = 10;  
-
-  Participant[] public deployedParticipants;
   address public owner;
-
-  address public winnerAddress = address(0);
 
   bytes32 internal keyHash;
   uint256 internal fee;
@@ -52,13 +61,7 @@ contract Primary is VRFConsumerBase {
 
   bool public isPrimary = true;
 
-  uint256 public minimalCellSlotPrice = 0;
-
   CellSlotsInterface public cellSlots;
-  uint256 public slotId = 0;
-  address public slotOwner = address(0);
-
-  uint256 public maxRange;
 
   /**
    * @dev Throws if called by any account other than the owner.
@@ -84,20 +87,16 @@ contract Primary is VRFConsumerBase {
     * Key Hash: 1 LINK
 
     * @param cellSlotsAddress_ Address of the cell slot NFT handle contract.
-    * @param slotId_ Unique id that identifies this slot on the whole CellFrame.
     */
-  constructor(address cellSlotsAddress_, uint256 slotId_, uint256 maxRange_ ) 
+  constructor(address cellSlotsAddress_) 
     VRFConsumerBase(
       0xf720CF1B963e0e7bE9F58fd471EFa67e7bF00cfb, // VRF Coordinator
       0x20fE562d797A42Dcb3399062AE9546cd06f63280 // LINK Token
     ){
-    require(maxRange_ >= 1 && maxRange_ <= 8, 'The range should be between 1 and 8.');
-    maxRange = maxRange_;
     owner = msg.sender;
     keyHash = 0xced103054e349b8dfb51352f0f8fa9b5d20dde3d06f9f43cb2b85bc64b238205;
     fee = 1 * 10 ** 18; // 1 LINK (Varies by network)
     cellSlots = CellSlotsInterface(cellSlotsAddress_);
-    slotId = slotId_;
   }
 
   function getRandomNumber() internal returns (bytes32 requestId) {
@@ -112,12 +111,15 @@ contract Primary is VRFConsumerBase {
   /**
    * @notice Applicants who want to own the slot should apply for the slot auction with pledge.
    */
-  function applyTo(string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, string memory _bio) external payable {
-    require(end_range >= st_range && st_range >= 1 && end_range <= maxRange, 'Range not correct!!');
+  function applyTo(uint isActive, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, string memory _bio) external payable {
+    require(isActive == 0 || isActive == 1, 'Invalid isActive param.');
+    uint idx = isActive == 0 ? actIdx : 1 - actIdx;
+    Auction storage auction = auctions[idx];
+    require(end_range >= st_range && st_range >= 1 && end_range <= auction.maxRange, 'Range not correct!!');
     require(msg.value == PLEDGE_AMOUNT, "The pledge should be PLEDGE_AMOUNT.");
-    require(applications[msg.sender].applyTime == 0, "Already applied.");
-    applicants.push(msg.sender);
-    applications[msg.sender] = Application({
+    require(auction.applications[msg.sender].applyTime == 0, "Already applied.");
+    auction.applicants.push(msg.sender);
+    auction.applications[msg.sender] = Application({
       project_name: _name,
       project_type: _type,
       link: _metaURI,
@@ -125,43 +127,79 @@ contract Primary is VRFConsumerBase {
       start_range: st_range,
       end_range: end_range,
       applyTime: block.timestamp,
-      approved: false,
-      declined: false
+      state: 0
     });
-    numOfApplicants++;
+    auction.numOfApplicants++;
   }
 
   /**
    * @notice Owner can approve or decline the applications. Approved applications can participate in the auction.
       The pledge will return back to applicant.
    */
-  function approve(address applicant) external payable onlyOwner {
-    require(applications[applicant].applyTime != 0, "This applicant did not apply.");
-    applications[applicant].approved = true;
-    applications[applicant].declined = false;
+  function approve(uint isActive, address applicant) external payable onlyOwner {
+    require(isActive == 0 || isActive == 1, 'Invalid isActive param.');
+    uint idx = isActive == 0 ? actIdx : 1 - actIdx;
+    Application storage application = auctions[idx].applications[applicant];
+    require(application.applyTime != 0, "This applicant did not apply.");
+    application.state = 1;
     payable(applicant).transfer(PLEDGE_AMOUNT);
+    createParticipant(isActive, applicant, application.project_name, application.project_type, application.start_range, application.end_range, application.link, application.brief);
   }
 
   /**
    * @notice Owner can approve or decline the applications. Declined applications can't participate in the auction.
    */
-  function decline(address applicant) external payable onlyOwner {
-    require(applications[applicant].applyTime != 0, "This applicant did not apply.");
-    applications[applicant].declined = true;
-    applications[applicant].approved = false;
-    delete applications[applicant];
+  function decline(uint isActive, address applicant) external payable onlyOwner {
+    require(isActive == 0 || isActive == 1, 'Invalid isActive param.');
+    uint idx = isActive == 0 ? actIdx : 1 - actIdx;
+    Auction storage auction = auctions[idx];
+    require(auction.applications[applicant].applyTime != 0, "This applicant did not apply.");
+    auction.applications[applicant].state = 2;
     payable(applicant).transfer(PLEDGE_AMOUNT);
   }
 
   /**
    * @notice If the owner doesn't approve or decline the project for two weeks, the pledge goes back to the applicant.
    */
-  function claimBack() external payable {
-    require(applications[msg.sender].applyTime != 0, "This applicant did not apply.");
-    require(applications[msg.sender].approved == false && applications[msg.sender].declined == false, 
-          "Your application has already approved or declined");
-    delete applications[msg.sender];
+  function claimBack(uint isActive) external payable {
+    require(isActive == 0 || isActive == 1, 'Invalid isActive param.');
+    uint idx = isActive == 0 ? actIdx : 1 - actIdx;
+    Auction storage auction = auctions[idx];
+    require(auction.applications[msg.sender].applyTime != 0, "This applicant did not apply.");
+    require(auction.applications[msg.sender].state == 0, "Your application has already approved or declined");
     payable(msg.sender).transfer(PLEDGE_AMOUNT);
+  }
+
+  function createApprovedParticipant(uint isActive, address _participant, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, string memory _bio) external onlyOwner {
+    require(isActive == 0 || isActive == 1, 'Invalid isActive param.');
+    uint idx = isActive == 0 ? actIdx : 1 - actIdx;
+    Auction storage auction = auctions[idx];
+    require(end_range >= st_range && st_range >= 1 && end_range <= auction.maxRange, 'Range not correct!!');
+    require(auction.applications[_participant].applyTime == 0, "Already applied.");
+    auction.applicants.push(_participant);
+    auction.applications[_participant] = Application({
+      project_name: _name,
+      project_type: _type,
+      link: _metaURI,
+      brief: _bio,
+      start_range: st_range,
+      end_range: end_range,
+      applyTime: block.timestamp,
+      state: 1
+    });
+    auction.numOfApplicants++;
+    createParticipant(isActive, _participant, _name, _type, st_range, end_range, _metaURI, _bio);
+  }
+
+  function blockParticipant(uint isActive, address manager, bool blockedType_) external onlyOwner {
+    require(isActive == 0 || isActive == 1, 'Invalid isActive param.');
+    uint256 idx = isActive == 0 ? actIdx  : 1 - actIdx;
+    uint256 index = auctions[idx].managerIndex[manager];
+    uint256 lastIndex = auctions[idx].deployedParticipants.length-1;
+    auctions[idx].deployedParticipants[index].blocked(blockedType_);
+    auctions[idx].deployedParticipants[index] = auctions[idx].deployedParticipants[lastIndex];
+    auctions[idx].deployedParticipants.pop();
+    auctions[idx].applications[manager].state = 3;
   }
 
   /**
@@ -170,9 +208,13 @@ contract Primary is VRFConsumerBase {
   * @param _type type of the project it could be primary or community.
   * @param _metaURI additional info for project like token name, bio for project, icon uri on ipfs etc.
   */
-  function createParticipant(address _participant, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, string memory _bio) external onlyOwner {
+  function createParticipant(uint isActive, address _participant, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, string memory _bio) private {
+    require(isActive == 0 || isActive == 1, 'Invalid isActive param.');
+    uint idx = isActive == 0 ? actIdx : 1 - actIdx;
+    Auction storage auction = auctions[idx];
     Participant newParticipant = new Participant(_participant, _name, _type, st_range, end_range, _metaURI, _bio);
-    deployedParticipants.push(newParticipant);
+    auction.managerIndex[_participant] = auction.deployedParticipants.length;
+    auction.deployedParticipants.push(newParticipant);
   }
 
   /**
@@ -180,8 +222,11 @@ contract Primary is VRFConsumerBase {
    * @return array of participant contract addresses
    * 
    */
-  function getDeployedPartipants() external view returns (Participant[] memory) {
-    return deployedParticipants;
+  function getDeployedPartipants(uint isActive) external view returns (Participant[] memory) {
+    require(isActive == 0 || isActive == 1, 'Invalid isActive param.');
+    uint idx = isActive == 0 ? actIdx : 1 - actIdx;
+    Auction storage auction = auctions[idx];
+    return auction.deployedParticipants;
   }
 
   /**
@@ -190,12 +235,14 @@ contract Primary is VRFConsumerBase {
    * @param endPhaseStartTime_ From this time, the auction can be finished. Nobody knows. It will be determined randomly after auction has finished.
    */
   function startAuction(uint256 startTime_, uint256 endPhaseStartTime_) external onlyOwner {
-    require(deployedParticipants.length > 0, "No participants for the auction");
+    Auction storage auction = auctions[actIdx];
+    require(auction.deployedParticipants.length > 0, "No participants for the auction");
     auctionStartTime = startTime_;
     auctionEndPhaseStartTime = endPhaseStartTime_;
+    auction.auctionState = 2;
     uint i;
-    for (i = 0; i < deployedParticipants.length; i++)
-      deployedParticipants[i].startAuction();
+    for (i = 0; i < auction.deployedParticipants.length; i++)
+      auction.deployedParticipants[i].startAuction();
   }
 
   /**
@@ -206,7 +253,9 @@ contract Primary is VRFConsumerBase {
   function finishVoting(uint256 endTime_) external onlyOwner {
     require(auctionStartTime != 0 && auctionEndPhaseStartTime != 0, "The auction did not started");
     auctionEndTime = endTime_;
-    getRandomNumber();
+    auctions[actIdx].auctionState = 3;
+    // getRandomNumber();
+    auctionFinishTime = auctionEndTime;
   }
 
   /**
@@ -215,50 +264,52 @@ contract Primary is VRFConsumerBase {
   */
   function selectWinner() external {
     require(auctionFinishTime != 0, 'Auction Finish Time is not determined yet.');
+    Auction storage auction = auctions[actIdx];
     uint winnerIndex = 0;
     uint256 winnerScore = 0;
     uint i;
-    for ( i = 0 ; i < deployedParticipants.length; i++ ) {
-      uint256 totalScore = deployedParticipants[i].finalizeAuction(auctionFinishTime);
+    for ( i = 0 ; i < auction.deployedParticipants.length; i++ ) {
+      uint256 totalScore = auction.deployedParticipants[i].finalizeAuction(auctionFinishTime);
       if (totalScore > winnerScore) {
         winnerIndex = i;
         winnerScore = totalScore;
       }
     }
 
-    require(winnerScore >= minimalCellSlotPrice, "No one collected more than the minimal score.");
-    for (i = 0; i < deployedParticipants.length; i++) {
+    // require(winnerScore >= auction.minimalCellSlotPrice, "No one collected more than the minimal score.");
+    for (i = 0; i < auction.deployedParticipants.length; i++) {
       if (i == winnerIndex) {
-        deployedParticipants[i].auctionWinned();
+        auction.deployedParticipants[i].auctionWinned();
       } else {
-        deployedParticipants[i].auctionFailed();
+        auction.deployedParticipants[i].auctionFailed();
       }
     }
-    winnerAddress = address(deployedParticipants[winnerIndex]);
-    Application storage winnerApplication = applications[winnerAddress];
+    auction.auctionState = 4;
+    address winnerAddress = address(auction.deployedParticipants[winnerIndex]);
+    Application storage winnerApplication = auction.applications[winnerAddress];
     uint256 rank = winnerApplication.end_range - winnerApplication.start_range + 1;
-    mintSlotTo(slotId, winnerAddress, rank);
+    mintSlotTo(winnerAddress, rank);
+    auctionFinished(winnerAddress);
   }
 
-  function mintSlotTo(uint256 _slotId, address ownerAddress, uint256 rank) public {
-    slotOwner = ownerAddress;
-    cellSlots.mint(_slotId, slotOwner, rank);
+  function mintSlotTo(address ownerAddress, uint256 rank) public {
+    address slotOwner = ownerAddress;
+    cellSlots.mint(slotOwner, rank);
   }
 
-  /**
-   * @notice Release the loaned slot. This slot will be free and can be auctioned again.
-   */
-  function releaseSlot() external onlyOwner {
-    require(slotOwner != address(0), "The slot is not loaned now.");
-    slotOwner = address(0);
-    cellSlots.burn(slotId);
-  }
+  // /**
+  //  * @notice Release the loaned slot. This slot will be free and can be auctioned again.
+  //  */
+  // function releaseSlot() external onlyOwner {
+  //   require(slotOwner != address(0), "The slot is not loaned now.");
+  //   slotOwner = address(0);
+  // }
 
   /**
    * @notice Transfer the ownership of the primary contract.
    */
   function transferOwnership(address newOwner) external onlyOwner {
-    require(newOwner != address(0), "Owner address should be null");
+    require(newOwner != address(0), "Owner address should not be null");
     owner = newOwner;
   }
 
@@ -270,9 +321,73 @@ contract Primary is VRFConsumerBase {
     cellSlots = CellSlotsInterface(newAddress);
   }
 
-  function setMinimalCellSlotPrice(uint256 price) external onlyOwner {
+  function setMinimalCellSlotPrice(uint isActive, uint256 price) external onlyOwner {
+    uint256 idx = isActive == 0 ? actIdx  : 1 - actIdx;
     require(price > 0, "The price should be larger than 0.");
-    minimalCellSlotPrice = price;
+    auctions[idx].minimalCellSlotPrice = price;
   }
 
+  function auctionFinished(address winnerAddress) private {
+    Participant[] storage deployedParticipants = auctions[actIdx].deployedParticipants;
+    passedAuctions.push(deployedParticipants);
+    winnerParticipants.push(winnerAddress);
+    clearAuction(actIdx);
+  }
+
+  function createActiveAuction(uint256 range, uint256 price) external onlyOwner {
+    require(auctions[actIdx].auctionState == 0, 'There is an active auction');
+    if (auctions[1-actIdx].auctionState == 1) actIdx = 1 - actIdx;
+    else {
+      auctions[actIdx].auctionState = 1;
+      auctions[actIdx].minimalCellSlotPrice = price;
+      auctions[actIdx].maxRange = range;
+    }
+  }
+
+  function createFutureAuction(uint256 range, uint256 price) external onlyOwner {
+    require(auctions[1-actIdx].auctionState == 0, 'There is a future auction');
+    auctions[1-actIdx].auctionState = 1;
+    auctions[1-actIdx].minimalCellSlotPrice = price;
+    auctions[1-actIdx].maxRange = range;
+  }
+
+  function clearAuction(uint idx) private {
+    uint256 i;
+    Auction storage auction = auctions[idx];
+    for (i = 0; i < auction.numOfApplicants; i++) {
+      delete auction.applications[auction.applicants[i]];
+    }
+    delete auctions[idx];
+  }
+
+  function getActiveAuction() external view returns (uint auctionState, address[] memory applicants, uint maxRange, uint minimalCellSlotPrice) {
+    auctionState = auctions[actIdx].auctionState;
+    applicants = auctions[actIdx].applicants;
+    maxRange = auctions[actIdx].maxRange;
+    minimalCellSlotPrice = auctions[actIdx].minimalCellSlotPrice;
+  }
+  
+  function getFutureAuction() external view returns (uint auctionState, address[] memory applicants, uint maxRange, uint minimalCellSlotPrice) {
+    auctionState = auctions[1-actIdx].auctionState;
+    applicants = auctions[1-actIdx].applicants;
+    maxRange = auctions[1-actIdx].maxRange;
+    minimalCellSlotPrice = auctions[1-actIdx].minimalCellSlotPrice;
+  }
+  
+  function getApplication(uint isActive, address applicant) external view returns (Application memory) {
+      uint256 idx = isActive == 0 ? actIdx  : 1 - actIdx;
+      return auctions[idx].applications[applicant];
+  } 
+  
+  function getPassedAuctionCount() external view returns (uint256) {
+      return passedAuctions.length;
+  }
+
+  function getPassedAuction(uint256 index) external view returns (Participant[] memory) {
+    return passedAuctions[index];
+  }
+  
+  function getWinnerParticipants() external view returns (address[] memory) {
+      return winnerParticipants;
+  }
 }

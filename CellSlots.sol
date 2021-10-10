@@ -23,23 +23,23 @@ contract CellSlots is ERC721Enumerable, Ownable {
 
   constructor() 
     ERC721("Cellframe Network ChainSlot NFT", "CellSlot")  {
-    setBaseURI("https://ipfs.io/ipfs/QmS63wPgfr44trva1mrQ5yDrvhqbAfHGp48SaBfbRyKuXi/");
+    setBaseURI("https://ipfs.io/ipfs/QmUWKwTWyxnWqvHaoWBuNNAzkVBpUBr8DseCLceq4oPf6U/");
 
   }
 
-  function mint(uint256 slotId, address slotOwner, uint256 rank) external payable onlyPrimary {
+  function mint(address slotOwner, uint256 rank) external payable onlyPrimary {
 
     require(slotOwner != address(0), "Owner address could not be null.");
     // checks if the given slot NFT exists.
-    require(_exists(slotId) == false, "Slot NFT is already minted.");
-    _mint(slotOwner, slotId);
-    rankOfToken[slotId] = rank;
+    uint256 tokenId = totalSupply() + 1;
+    _mint(slotOwner, tokenId);
+    rankOfToken[tokenId] = rank;
   }
 
-  function burn(uint256 slotId) external payable onlyPrimary {
-    require(_exists(slotId) == true, "Slot NFT does not exist");
-    _burn(slotId);
-    delete rankOfToken[slotId];
+  function burn(uint256 tokenId) external payable onlyPrimary {
+    require(_exists(tokenId) == true, "Slot NFT does not exist");
+    _burn(tokenId);
+    delete rankOfToken[tokenId];
   }
 
   function _baseURI() internal view virtual override returns (string memory) {
