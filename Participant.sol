@@ -47,7 +47,6 @@ contract Participant {
     address public primary;
     string public name;
     string public metaURI;
-    string public brief;
     uint public state; // 0 - pending, 1 - active, 3 - governance
 
     uint256 public auctionFinishTime = 0;
@@ -91,7 +90,7 @@ contract Participant {
     * @notice initialize the project with it's manager, project name, project type and link to additional metainfo.
     * @param creator The address to the manager(creator) of this project
     */
-    constructor(address creator, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, string memory _bio) {
+    constructor(address creator, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI) {
         manager = creator;
         primary = msg.sender;
         name = _name;
@@ -99,7 +98,6 @@ contract Participant {
         participant_type = _type;
         start_block = st_range;
         end_block = end_range;
-        brief = _bio;
         hasGovernance = false;
     }
 
@@ -126,7 +124,7 @@ contract Participant {
         Fund storage _userFund = fundsByVoter[msg.sender];
         require((_userFund.end_range == 0) || (st_range <= _userFund.end_range && end_range >= _userFund.start_range));
         uint256 score = msg.value * (end_range - st_range + 1);
-        if (hasGovernance == true) {
+        if (hasGovernance == true && MAX_SUPPLY != 0) {
             require(estimatedTotalGoverns+score*MAG <= MAX_REWARD, 'Reached to MAX_REWARD');
             estimatedTotalGoverns += score*MAG;
         }
@@ -243,7 +241,7 @@ contract Participant {
         _fund.amount = 0;
     }
 
-    function getParticipantInfo() view external returns (uint256 last_score, address bidder, bool isCrowdloan, uint256 st_rng, uint256 end_rng, uint256 totalValue, string memory project_name, address owner, string memory bio, string memory uri, string memory token_name, uint256 totalSupply, uint256 mag) {
+    function getParticipantInfo() view external returns (uint256 last_score, address bidder, bool isCrowdloan, uint256 st_rng, uint256 end_rng, uint256 totalValue, string memory project_name, address owner, string memory uri, string memory token_name, uint256 totalSupply, uint256 mag) {
         last_score = 0;
         if (voteCount > 0) { 
             Fund_event storage last_bid = funds[voteCount-1];
@@ -256,7 +254,6 @@ contract Participant {
         totalValue = totalScore;
         project_name = name;
         owner = manager; 
-        bio = brief;
         uri = metaURI;
         token_name = GT_Name;
         totalSupply = totalGoverns;
@@ -264,7 +261,9 @@ contract Participant {
     }
 
     function mint(uint256 amount) external onlyManager {
-        require(totalGoverns+amount < MAX_SUPPLY);
+        if (MAX_SUPPLY != 0) {
+            require(totalGoverns+amount < MAX_SUPPLY);
+        }
         totalGoverns += amount;
         governsByVoter[manager] += amount;
     }
