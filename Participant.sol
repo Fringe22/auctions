@@ -57,8 +57,15 @@ contract Participant {
     address[] public finalVoters;
     uint256 public finalNumOfVoters = 0;
 
+    bool public hasGovernance = false;
     uint256 public totalGoverns = 0;
     mapping(address => uint256) public governsByVoter;
+    string public GT_Name;
+    uint256 public MAX_SUPPLY = 0;
+    uint256 public MAX_REWARD = 0;
+    uint256 public MAG = 1;
+    uint256 public estimatedTotalGoverns = 0;
+
 
     modifier onlyManager() {
       require(msg.sender == manager);
@@ -84,7 +91,7 @@ contract Participant {
     * @notice initialize the project with it's manager, project name, project type and link to additional metainfo.
     * @param creator The address to the manager(creator) of this project
     */
-    constructor(address creator, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, string memory _bio ) {
+    constructor(address creator, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, string memory _bio) {
         manager = creator;
         primary = msg.sender;
         name = _name;
@@ -93,6 +100,15 @@ contract Participant {
         start_block = st_range;
         end_block = end_range;
         brief = _bio;
+        hasGovernance = false;
+    }
+
+    function setGovernanceTokenInfo(string memory token_name, uint256 m_supply, uint256 m_reward, uint256 mag) external onlyPrimary {
+        hasGovernance = true;
+        GT_Name = token_name;
+        MAX_SUPPLY = m_supply;
+        MAX_REWARD = m_reward;
+        MAG = mag;
     }
 
     /**
@@ -109,12 +125,16 @@ contract Participant {
         }
         Fund storage _userFund = fundsByVoter[msg.sender];
         require((_userFund.end_range == 0) || (st_range <= _userFund.end_range && end_range >= _userFund.start_range));
+        uint256 score = msg.value * (end_range - st_range + 1);
+        if (hasGovernance == true) {
+            require(estimatedTotalGoverns+score*MAG <= MAX_REWARD, 'Reached to MAX_REWARD');
+            estimatedTotalGoverns += score*MAG;
+        }
         if (_userFund.score == 0) {
             voters.push(msg.sender);
             numberOfVoters++;
         }
 
-        uint256 score = msg.value * (end_range - st_range + 1);
         _userFund.score += score;
         _userFund.amount += msg.value;
         if (st_range < _userFund.start_range) _userFund.start_range = st_range;
@@ -152,7 +172,7 @@ contract Participant {
 
       uint i;
       for(i = 0; i < finalNumOfVoters; i++) {
-        uint256 governs = finalFundByVoter[finalVoters[i]].score;
+        uint256 governs = finalFundByVoter[finalVoters[i]].score * MAG;
         totalGoverns += governs;
         governsByVoter[finalVoters[i]] = governs;
       }
@@ -223,7 +243,7 @@ contract Participant {
         _fund.amount = 0;
     }
 
-    function getParticipantInfo() view external returns (uint256 last_score, address bidder, bool isCrowdloan, uint256 st_rng, uint256 end_rng, uint256 totalValue, string memory project_name, address owner, string memory bio, string memory uri) {
+    function getParticipantInfo() view external returns (uint256 last_score, address bidder, bool isCrowdloan, uint256 st_rng, uint256 end_rng, uint256 totalValue, string memory project_name, address owner, string memory bio, string memory uri, string memory token_name, uint256 totalSupply, uint256 mag) {
         last_score = 0;
         if (voteCount > 0) { 
             Fund_event storage last_bid = funds[voteCount-1];
@@ -238,5 +258,27 @@ contract Participant {
         owner = manager; 
         bio = brief;
         uri = metaURI;
+        token_name = GT_Name;
+        totalSupply = totalGoverns;
+        mag = MAG;
+    }
+
+    function mint(uint256 amount) external onlyManager {
+        require(totalGoverns+amount < MAX_SUPPLY);
+        totalGoverns += amount;
+        governsByVoter[manager] += amount;
+    }
+
+    function burn(uint256 amount) external onlyManager {
+        require(governsByVoter[manager] >= amount);
+        totalGoverns -= amount;
+        governsByVoter[manager] -= amount;
+    }
+
+    function transferOwnership(address owner) external onlyManager {
+        require(owner != address(0), 'The address should not be null.');
+        governsByVoter[owner] = governsByVoter[manager];
+        delete governsByVoter[manager];
+        manager = owner;
     }
 }
