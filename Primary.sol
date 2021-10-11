@@ -23,15 +23,12 @@ contract Primary is VRFConsumerBase {
     string project_name;
     bool project_type;
     string link;
-    string brief;
-    uint256 start_range;
-    uint256 end_range;
+    uint256 range;
     bool hasGovernance;
     string token_name;
     uint256 max_supply;
     uint256 max_reward;
     uint256 mag_num;
-    uint256 applyTime;
     int state; //0 - not viewed, 1 - approved, 2 - declined, 3 - blocked
   }
 
@@ -116,27 +113,24 @@ contract Primary is VRFConsumerBase {
   /**
    * @notice Applicants who want to own the slot should apply for the slot auction with pledge.
    */
-  function applyTo(uint isActive, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, string memory _bio, bool hasGovernance, string memory token_name, uint256 max_supply, uint256 max_reward, uint256 mag) external payable {
+  function applyTo(uint isActive, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, bool hasGovernance, string memory token_name, uint256 max_supply, uint256 max_reward, uint256 mag) external payable {
     require(isActive == 0 || isActive == 1, 'Invalid isActive param.');
     uint idx = isActive == 0 ? actIdx : 1 - actIdx;
     Auction storage auction = auctions[idx];
     require(end_range >= st_range && st_range >= 1 && end_range <= auction.maxRange, 'Range not correct!!');
     require(msg.value == PLEDGE_AMOUNT, "The pledge should be PLEDGE_AMOUNT.");
-    require(auction.applications[msg.sender].applyTime == 0, "Already applied.");
+    require(auction.applications[msg.sender].range == 0, "Already applied.");
     auction.applicants.push(msg.sender);
     auction.applications[msg.sender] = Application({
       project_name: _name,
       project_type: _type,
       link: _metaURI,
-      brief: _bio,
-      start_range: st_range,
-      end_range: end_range,
+      range: st_range * 10 + end_range,
       hasGovernance: hasGovernance,
       token_name: token_name,
       max_supply: max_supply,
       max_reward: max_reward,
       mag_num: mag,
-      applyTime: block.timestamp,
       state: 0
     });
     auction.numOfApplicants++;
@@ -150,10 +144,10 @@ contract Primary is VRFConsumerBase {
     require(isActive == 0 || isActive == 1, 'Invalid isActive param.');
     uint idx = isActive == 0 ? actIdx : 1 - actIdx;
     Application storage application = auctions[idx].applications[applicant];
-    require(application.applyTime != 0, "This applicant did not apply.");
+    require(application.range != 0, "This applicant did not apply.");
     application.state = 1;
     payable(applicant).transfer(PLEDGE_AMOUNT);
-    createParticipant(isActive, applicant, application.project_name, application.project_type, application.start_range, application.end_range, application.link, application.brief, application.hasGovernance, application.token_name, application.max_supply, application.max_reward, application.mag_num);
+    createParticipant(isActive, applicant, application.project_name, application.project_type, application.range, application.link, application.hasGovernance, application.token_name, application.max_supply, application.max_reward, application.mag_num);
   }
 
   /**
@@ -163,7 +157,7 @@ contract Primary is VRFConsumerBase {
     require(isActive == 0 || isActive == 1, 'Invalid isActive param.');
     uint idx = isActive == 0 ? actIdx : 1 - actIdx;
     Auction storage auction = auctions[idx];
-    require(auction.applications[applicant].applyTime != 0, "This applicant did not apply.");
+    require(auction.applications[applicant].range != 0, "This applicant did not apply.");
     auction.applications[applicant].state = 2;
     payable(applicant).transfer(PLEDGE_AMOUNT);
   }
@@ -175,35 +169,32 @@ contract Primary is VRFConsumerBase {
     require(isActive == 0 || isActive == 1, 'Invalid isActive param.');
     uint idx = isActive == 0 ? actIdx : 1 - actIdx;
     Auction storage auction = auctions[idx];
-    require(auction.applications[msg.sender].applyTime != 0, "This applicant did not apply.");
+    require(auction.applications[msg.sender].range != 0, "This applicant did not apply.");
     require(auction.applications[msg.sender].state == 0, "Your application has already approved or declined");
     payable(msg.sender).transfer(PLEDGE_AMOUNT);
   }
 
-  function createApprovedParticipant(uint isActive, address _participant, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, string memory _bio, bool hasGovernance, string memory token_name, uint256 max_supply, uint256 max_reward, uint256 mag) external onlyOwner {
+  function createApprovedParticipant(uint isActive, address _participant, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, bool hasGovernance, string memory token_name, uint256 max_supply, uint256 max_reward, uint256 mag) external onlyOwner {
     require(isActive == 0 || isActive == 1, 'Invalid isActive param.');
     uint idx = isActive == 0 ? actIdx : 1 - actIdx;
     Auction storage auction = auctions[idx];
     require(end_range >= st_range && st_range >= 1 && end_range <= auction.maxRange, 'Range not correct!!');
-    require(auction.applications[_participant].applyTime == 0, "Already applied.");
+    require(auction.applications[_participant].range == 0, "Already applied.");
     auction.applicants.push(_participant);
     auction.applications[_participant] = Application({
       project_name: _name,
       project_type: _type,
       link: _metaURI,
-      brief: _bio,
-      start_range: st_range,
-      end_range: end_range,
+      range: st_range * 10 + end_range,
       hasGovernance: hasGovernance,
       token_name: token_name,
       max_supply: max_supply,
       max_reward: max_reward,
       mag_num: mag,
-      applyTime: block.timestamp,
       state: 1
     });
     auction.numOfApplicants++;
-    createParticipant(isActive, _participant, _name, _type, st_range, end_range, _metaURI, _bio, hasGovernance, token_name, max_supply, max_reward, mag);
+    createParticipant(isActive, _participant, _name, _type, st_range*10+end_range, _metaURI, hasGovernance, token_name, max_supply, max_reward, mag);
   }
 
   function blockParticipant(uint isActive, address manager, bool blockedType_) external onlyOwner {
@@ -223,11 +214,11 @@ contract Primary is VRFConsumerBase {
   * @param _type type of the project it could be primary or community.
   * @param _metaURI additional info for project like token name, bio for project, icon uri on ipfs etc.
   */
-  function createParticipant(uint isActive, address _participant, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, string memory _bio, bool hasGovernance, string memory token_name, uint256 max_supply, uint256 max_reward, uint256 mag) private {
+  function createParticipant(uint isActive, address _participant, string memory _name, bool _type, uint range, string memory _metaURI, bool hasGovernance, string memory token_name, uint256 max_supply, uint256 max_reward, uint256 mag) private {
     require(isActive == 0 || isActive == 1, 'Invalid isActive param.');
     uint idx = isActive == 0 ? actIdx : 1 - actIdx;
     Auction storage auction = auctions[idx];
-    Participant newParticipant = new Participant(_participant, _name, _type, st_range, end_range, _metaURI, _bio);
+    Participant newParticipant = new Participant(_participant, _name, _type, range/10, range%10, _metaURI);
     if (hasGovernance) {
       newParticipant.setGovernanceTokenInfo(token_name, max_supply, max_reward, mag);
     }
@@ -305,7 +296,9 @@ contract Primary is VRFConsumerBase {
     auction.auctionState = 4;
     address winnerAddress = address(auction.deployedParticipants[winnerIndex]);
     Application storage winnerApplication = auction.applications[winnerAddress];
-    uint256 rank = winnerApplication.end_range - winnerApplication.start_range + 1;
+    uint start_range = winnerApplication.range / 10;
+    uint end_range = winnerApplication.range % 10;
+    uint256 rank = end_range - start_range + 1;
     mintSlotTo(winnerAddress, rank);
     auctionFinished(winnerAddress);
   }
