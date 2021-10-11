@@ -260,20 +260,6 @@ contract Participant {
         mag = MAG;
     }
 
-    function mint(uint256 amount) external onlyManager {
-        if (MAX_SUPPLY != 0) {
-            require(totalGoverns+amount < MAX_SUPPLY);
-        }
-        totalGoverns += amount;
-        governsByVoter[manager] += amount;
-    }
-
-    function burn(uint256 amount) external onlyManager {
-        require(governsByVoter[manager] >= amount);
-        totalGoverns -= amount;
-        governsByVoter[manager] -= amount;
-    }
-
     function transferOwnership(address owner) external onlyManager {
         require(owner != address(0), 'The address should not be null.');
         governsByVoter[owner] = governsByVoter[manager];
