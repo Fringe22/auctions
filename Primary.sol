@@ -78,30 +78,29 @@ contract Primary is VRFConsumerBase {
   /**
     * Constructor inherits VRFConsumerBase
     * 
-    * Network: Rinkeby
-    * Chainlink VRF Coordinator address: 0xb3dCcb4Cf7a26f6cf6B120Cf5A73875B7BBc655B
-    * LINK token address:                0xa36085F69e2889c224210F603D836748e7dC0088
-    * Key Hash: 0x2ed0feb3e7fd2022120aa84fab1945545a9f2ffc9076fd6156fa96eaff4c1311
-    * fee : 0.1 LINK
-
     * Network: Ropsten
     * Chainlink VRF Coordinator address: 0xf720CF1B963e0e7bE9F58fd471EFa67e7bF00cfb 
     * LINK token address: 0x20fE562d797A42Dcb3399062AE9546cd06f63280
     * Key Hash: 0xced103054e349b8dfb51352f0f8fa9b5d20dde3d06f9f43cb2b85bc64b238205
     * Key Hash: 1 LINK
-
+    * 
+    * Network: Mainnet
+    * Chainlink VRF Coordinator address: 0xf0d54349aDdcf704F77AE15b96510dEA15cb7952 
+    * LINK token address: 0x514910771AF9Ca656af840dff83E8264EcF986CA
+    * Key Hash: 0xAA77729D3466CA35AE8D28B3BBAC7CC36A5031EFDC430821C02BC31A238AF445
+    * Key Hash: 2 LINK
     * @param cellSlotsAddress_ Address of the cell slot NFT handle contract.
     */
   constructor(address cellSlotsAddress_) 
     VRFConsumerBase(
-      0xf720CF1B963e0e7bE9F58fd471EFa67e7bF00cfb, // VRF Coordinator
-      0x20fE562d797A42Dcb3399062AE9546cd06f63280 // LINK Token
+      0xf0d54349aDdcf704F77AE15b96510dEA15cb7952, // VRF Coordinator
+      0x514910771AF9Ca656af840dff83E8264EcF986CA // LINK Token
     ){
     owner = msg.sender;
-    keyHash = 0xced103054e349b8dfb51352f0f8fa9b5d20dde3d06f9f43cb2b85bc64b238205;
-    fee = 1 * 10 ** 18; // 1 LINK (Varies by network)
+    keyHash = 0xAA77729D3466CA35AE8D28B3BBAC7CC36A5031EFDC430821C02BC31A238AF445;
+    fee = 2 * 10 ** 18; // 1 LINK (Varies by network)
     cellSlots = CellSlotsInterface(cellSlotsAddress_);
-    cellToken = CellTokenInterface(0x97e7ABD507668dad9C41844F56B9150A1C3C784c);
+    cellToken = CellTokenInterface(0x26c8AFBBFE1EBaca03C2bB082E69D0476Bffe099);
   }
 
   function getRandomNumber() internal returns (bytes32 requestId) {
@@ -268,10 +267,10 @@ contract Primary is VRFConsumerBase {
    */
   function finishVoting(uint256 endTime_) external onlyOwner {
     require(auctionStartTime != 0 && auctionEndPhaseStartTime != 0, "The auction did not started");
+    require(endTime_ >= auctionEndPhaseStartTime, "It can be only finished during auction ending phase time.");
     auctionEndTime = endTime_;
     auctions[actIdx].auctionState = 3;
-    // getRandomNumber();
-    auctionFinishTime = auctionEndTime;
+    getRandomNumber();
   }
 
   /**

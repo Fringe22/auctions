@@ -101,7 +101,7 @@ contract Participant {
         start_block = st_range;
         end_block = end_range;
         hasGovernance = false;
-        cellToken = CellTokenInterface(0x97e7ABD507668dad9C41844F56B9150A1C3C784c);
+        cellToken = CellTokenInterface(0x26c8AFBBFE1EBaca03C2bB082E69D0476Bffe099);
     }
 
     function setGovernanceTokenInfo(string memory token_name, uint256 m_supply, uint256 m_reward, uint256 mag) external onlyPrimary {
