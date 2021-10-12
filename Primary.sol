@@ -407,4 +407,8 @@ contract Primary is VRFConsumerBase {
   function getWinnerParticipants() external view returns (address[] memory) {
       return winnerParticipants;
   }
+
+  function burnSlot(uint256 tokenId) external onlyOwner {
+    cellSlots.burn(tokenId);
+  }
 }
