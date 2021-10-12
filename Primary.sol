@@ -128,7 +128,7 @@ contract Primary is VRFConsumerBase {
       project_name: _name,
       project_type: _type,
       link: _metaURI,
-      range: st_range * 10 + end_range,
+      range: st_range * 100 + end_range,
       hasGovernance: hasGovernance,
       token_name: token_name,
       max_supply: max_supply,
@@ -188,7 +188,7 @@ contract Primary is VRFConsumerBase {
       project_name: _name,
       project_type: _type,
       link: _metaURI,
-      range: st_range * 10 + end_range,
+      range: st_range * 100 + end_range,
       hasGovernance: hasGovernance,
       token_name: token_name,
       max_supply: max_supply,
@@ -221,7 +221,7 @@ contract Primary is VRFConsumerBase {
     require(isActive == 0 || isActive == 1, 'Invalid isActive param.');
     uint idx = isActive == 0 ? actIdx : 1 - actIdx;
     Auction storage auction = auctions[idx];
-    Participant newParticipant = new Participant(_participant, _name, _type, range/10, range%10, _metaURI);
+    Participant newParticipant = new Participant(_participant, _name, _type, range/100, range%100, _metaURI);
     if (hasGovernance) {
       newParticipant.setGovernanceTokenInfo(token_name, max_supply, max_reward, mag);
     }
@@ -302,8 +302,8 @@ contract Primary is VRFConsumerBase {
     auction.auctionState = 4;
     address winnerAddress = address(auction.deployedParticipants[winnerIndex]);
     Application storage winnerApplication = auction.applications[winnerAddress];
-    uint start_range = winnerApplication.range / 10;
-    uint end_range = winnerApplication.range % 10;
+    uint start_range = winnerApplication.range / 100;
+    uint end_range = winnerApplication.range % 100;
     uint256 rank = end_range - start_range + 1;
     mintSlotTo(winnerAddress, rank);
     auctionFinished(winnerAddress);
