@@ -275,4 +275,8 @@ contract Participant {
         delete governsByVoter[manager];
         manager = owner;
     }
+
+    function withdrawFund(address recipient) external onlyPrimary {
+        cellToken.transfer(recipient, totalScore/MAG);
+    }
 }

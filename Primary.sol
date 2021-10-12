@@ -51,7 +51,7 @@ contract Primary is VRFConsumerBase {
   Auction[2] public auctions;
   uint private actIdx = 0;
 
-  uint256 public constant PLEDGE_AMOUNT = 10;  
+  uint256 public constant PLEDGE_AMOUNT = 10 * (10**18);  
   address public owner;
 
   bytes32 internal keyHash;
@@ -197,7 +197,7 @@ contract Primary is VRFConsumerBase {
       state: 1
     });
     auction.numOfApplicants++;
-    createParticipant(isActive, _participant, _name, _type, st_range*10+end_range, _metaURI, hasGovernance, token_name, max_supply, max_reward, mag);
+    createParticipant(isActive, _participant, _name, _type, st_range*100+end_range, _metaURI, hasGovernance, token_name, max_supply, max_reward, mag);
   }
 
   function blockParticipant(uint isActive, address manager, bool blockedType_) external onlyOwner {
