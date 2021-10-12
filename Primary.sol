@@ -43,6 +43,8 @@ contract Primary is VRFConsumerBase {
     uint256 auctionState; // 0 - NO, 1 - pending, 2 - on auction, 3 - finished, 4 - winner selected
   }
 
+  CellTokenInterface cellToken;
+
   Participant[][] public passedAuctions;
   address[] public winnerParticipants;
 
@@ -99,6 +101,7 @@ contract Primary is VRFConsumerBase {
     keyHash = 0xced103054e349b8dfb51352f0f8fa9b5d20dde3d06f9f43cb2b85bc64b238205;
     fee = 1 * 10 ** 18; // 1 LINK (Varies by network)
     cellSlots = CellSlotsInterface(cellSlotsAddress_);
+    cellToken = CellTokenInterface(0x97e7ABD507668dad9C41844F56B9150A1C3C784c);
   }
 
   function getRandomNumber() internal returns (bytes32 requestId) {
@@ -118,8 +121,9 @@ contract Primary is VRFConsumerBase {
     uint idx = isActive == 0 ? actIdx : 1 - actIdx;
     Auction storage auction = auctions[idx];
     require(end_range >= st_range && st_range >= 1 && end_range <= auction.maxRange, 'Range not correct!!');
-    require(msg.value == PLEDGE_AMOUNT, "The pledge should be PLEDGE_AMOUNT.");
     require(auction.applications[msg.sender].range == 0, "Already applied.");
+    cellToken.transferFrom(msg.sender, address(this), PLEDGE_AMOUNT);
+
     auction.applicants.push(msg.sender);
     auction.applications[msg.sender] = Application({
       project_name: _name,
@@ -146,7 +150,7 @@ contract Primary is VRFConsumerBase {
     Application storage application = auctions[idx].applications[applicant];
     require(application.range != 0, "This applicant did not apply.");
     application.state = 1;
-    payable(applicant).transfer(PLEDGE_AMOUNT);
+    cellToken.transfer(applicant, PLEDGE_AMOUNT);
     createParticipant(isActive, applicant, application.project_name, application.project_type, application.range, application.link, application.hasGovernance, application.token_name, application.max_supply, application.max_reward, application.mag_num);
   }
 
@@ -159,7 +163,7 @@ contract Primary is VRFConsumerBase {
     Auction storage auction = auctions[idx];
     require(auction.applications[applicant].range != 0, "This applicant did not apply.");
     auction.applications[applicant].state = 2;
-    payable(applicant).transfer(PLEDGE_AMOUNT);
+    cellToken.transfer(applicant, PLEDGE_AMOUNT);
   }
 
   /**
@@ -171,7 +175,7 @@ contract Primary is VRFConsumerBase {
     Auction storage auction = auctions[idx];
     require(auction.applications[msg.sender].range != 0, "This applicant did not apply.");
     require(auction.applications[msg.sender].state == 0, "Your application has already approved or declined");
-    payable(msg.sender).transfer(PLEDGE_AMOUNT);
+    cellToken.transfer(msg.sender, PLEDGE_AMOUNT);
   }
 
   function createApprovedParticipant(uint isActive, address _participant, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, bool hasGovernance, string memory token_name, uint256 max_supply, uint256 max_reward, uint256 mag) external onlyOwner {
@@ -221,6 +225,9 @@ contract Primary is VRFConsumerBase {
     Participant newParticipant = new Participant(_participant, _name, _type, range/10, range%10, _metaURI);
     if (hasGovernance) {
       newParticipant.setGovernanceTokenInfo(token_name, max_supply, max_reward, mag);
+    }
+    if (auction.auctionState == 2) {
+      newParticipant.startAuction();      
     }
     auction.managerIndex[_participant] = auction.deployedParticipants.length;
     auction.deployedParticipants.push(newParticipant);

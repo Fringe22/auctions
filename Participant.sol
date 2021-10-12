@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.0;
 
+interface CellTokenInterface {
+    function transferFrom(address sender, address recipient, uint256 amount) external returns (bool);
+    function transfer(address recipient, uint256 amount) external returns (bool);
+}
+
 /**
  * @title Participant
  * @dev This is a participant contract for cellchain slot candle auction.
@@ -26,11 +31,11 @@ contract Participant {
     * @notice describes whether it's type is private or community. true - community, false - private
     */
     bool public participant_type = false;
-    uint start_block;
-    uint end_block;
+    uint public start_block;
+    uint public end_block;
 
-    bool isBlocked = false;
-    bool blockedType = false;
+    bool public isBlocked = false;
+    bool public blockedType = false;
 
     /**
     * @notice Hold all funds that voters voted.
@@ -65,6 +70,8 @@ contract Participant {
     uint256 public MAG = 1;
     uint256 public estimatedTotalGoverns = 0;
 
+    CellTokenInterface cellToken;
+
 
     modifier onlyManager() {
       require(msg.sender == manager);
@@ -75,12 +82,7 @@ contract Participant {
         require(msg.sender == primary);
         _;
     }
-    
-    modifier votable() {
-        require(state == 1, 'Auction has not started or already finished.');
-        _;
-    }
-    
+        
     modifier afterEnd() {
         require (state > 1, 'Unable before the auction ends');
         _;
@@ -99,6 +101,7 @@ contract Participant {
         start_block = st_range;
         end_block = end_range;
         hasGovernance = false;
+        cellToken = CellTokenInterface(0x97e7ABD507668dad9C41844F56B9150A1C3C784c);
     }
 
     function setGovernanceTokenInfo(string memory token_name, uint256 m_supply, uint256 m_reward, uint256 mag) external onlyPrimary {
@@ -112,29 +115,33 @@ contract Participant {
     /**
     * @notice Vote funds to the project. if it is a private project, only the manager can vote to it.
     */
-    function vote(uint256 st_range, uint256 end_range) public votable payable {
+    function vote(uint256 st_range, uint256 end_range, uint256 amount) external {
         require(state == 1, "You can only vote while the auction is in active.");
         require(st_range <= end_range, "End time must be bigger than start time");
         require(st_range >= start_block, "Start range must be larger then the project's.");
         require(end_range <= end_block, "End range must be lower then the project's.");
-        require(msg.value > 0, "You should vote at least more than 0");
+        require(amount > 0, "You should vote at least more than 0 CELL");
         if (participant_type == false) {
             require(msg.sender == manager, "This is private project. You can't vote to this project.");
         }
         Fund storage _userFund = fundsByVoter[msg.sender];
-        require((_userFund.end_range == 0) || (st_range <= _userFund.end_range && end_range >= _userFund.start_range));
-        uint256 score = msg.value * (end_range - st_range + 1);
+        require((_userFund.end_range == 0) || (st_range <= _userFund.end_range && end_range >= _userFund.start_range), "Can not have split range");
+        uint256 score = amount * (end_range - st_range + 1);
         if (hasGovernance == true && MAX_SUPPLY != 0) {
             require(estimatedTotalGoverns+score*MAG <= MAX_REWARD, 'Reached to MAX_REWARD');
             estimatedTotalGoverns += score*MAG;
         }
+
+        // require(cellToken.transferFrom(msg.sender, address(this), amount));
+        cellToken.transferFrom(msg.sender, address(this), amount);
+
         if (_userFund.score == 0) {
             voters.push(msg.sender);
             numberOfVoters++;
         }
 
         _userFund.score += score;
-        _userFund.amount += msg.value;
+        _userFund.amount += amount;
         if (st_range < _userFund.start_range) _userFund.start_range = st_range;
         if (end_range > _userFund.end_range) _userFund.end_range = end_range;
 
@@ -143,7 +150,7 @@ contract Participant {
         Fund_event memory newFund = Fund_event({
             voter: msg.sender,
             voteTime: block.timestamp,
-            value: msg.value,
+            value: amount,
             start_range: st_range,
             end_range: end_range
         });
@@ -224,7 +231,8 @@ contract Participant {
         Fund storage fund = finalFundByVoter[msg.sender];
         require (fund.end_range < block.timestamp, 'Your fund is locked.');
         require(fund.amount  > 0, 'No fund for you.');
-        payable(msg.sender).transfer(fund.amount);
+        // require(cellToken.transferFrom(address(this), msg.sender, fund.amount), 'Insufficient funds');
+        cellToken.transferFrom(address(this), msg.sender, fund.amount);
         fund.amount = 0;
     }
     
@@ -237,7 +245,8 @@ contract Participant {
         Fund storage _fund = fundsByVoter[msg.sender];
         Fund storage __fund = finalFundByVoter[msg.sender];
         require(_fund.amount - __fund.amount > 0, 'No fund for you.');
-        payable(msg.sender).transfer(_fund.amount - __fund.amount);
+        // require(cellToken.transferFrom(address(this), msg.sender, _fund.amount - __fund.amount), 'Insufficient funds');
+        cellToken.transferFrom(address(this), msg.sender, _fund.amount - __fund.amount);
         _fund.amount = 0;
     }
 
