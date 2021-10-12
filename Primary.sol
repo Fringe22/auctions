@@ -51,7 +51,7 @@ contract Primary is VRFConsumerBase {
   Auction[2] public auctions;
   uint private actIdx = 0;
 
-  uint256 public constant PLEDGE_AMOUNT = 10 * (10**18);  
+  uint256 public constant PLEDGE_AMOUNT = 1000 * (10**18);  
   address public owner;
 
   bytes32 internal keyHash;
