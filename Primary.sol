@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.0;
+pragma solidity 0.8.9;
 
 import './Participant.sol';
 
@@ -40,10 +40,21 @@ contract Primary is VRFConsumerBase {
     Participant[] deployedParticipants;
     uint256 maxRange;
     uint256 minimalCellSlotPrice;
-    uint256 auctionState; // 0 - NO, 1 - pending, 2 - on auction, 3 - finished, 4 - winner selected
+    uint auctionState; // 0 - NO, 1 - pending, 2 - on auction, 3 - finished, 4 - winner selected
   }
 
-  CellTokenInterface cellToken;
+  struct BidToken {
+    address tokenAddress;
+    uint256 rate;
+    bool isLpToken;
+    uint256 ageRank;
+  }
+
+  // Array with all token addresses, used for enumeration
+  BidToken[] private _bidTokens;
+
+  // Mapping from token address to position in the _bidTokens array
+  mapping(address => uint256) private _allTokensIndex;
 
   Participant[][] public passedAuctions;
   address[] public winnerParticipants;
@@ -100,7 +111,12 @@ contract Primary is VRFConsumerBase {
     keyHash = 0xAA77729D3466CA35AE8D28B3BBAC7CC36A5031EFDC430821C02BC31A238AF445;
     fee = 2 * 10 ** 18; // 1 LINK (Varies by network)
     cellSlots = CellSlotsInterface(cellSlotsAddress_);
-    cellToken = CellTokenInterface(0x26c8AFBBFE1EBaca03C2bB082E69D0476Bffe099);
+    _bidTokens.push(BidToken({
+      tokenAddress: 0x26c8AFBBFE1EBaca03C2bB082E69D0476Bffe099,
+      rate: 1,
+      isLpToken: false,
+      ageRank: 0
+    }));
   }
 
   function getRandomNumber() internal returns (bytes32 requestId) {
@@ -121,7 +137,7 @@ contract Primary is VRFConsumerBase {
     Auction storage auction = auctions[idx];
     require(end_range >= st_range && st_range >= 1 && end_range <= auction.maxRange, 'Range not correct!!');
     require(auction.applications[msg.sender].range == 0, "Already applied.");
-    cellToken.transferFrom(msg.sender, address(this), PLEDGE_AMOUNT);
+    ERC20TokenInterface(_bidTokens[0].tokenAddress).transferFrom(msg.sender, address(this), PLEDGE_AMOUNT);
 
     auction.applicants.push(msg.sender);
     auction.applications[msg.sender] = Application({
@@ -149,7 +165,7 @@ contract Primary is VRFConsumerBase {
     Application storage application = auctions[idx].applications[applicant];
     require(application.range != 0, "This applicant did not apply.");
     application.state = 1;
-    cellToken.transfer(applicant, PLEDGE_AMOUNT);
+    ERC20TokenInterface(_bidTokens[0].tokenAddress).transfer(applicant, PLEDGE_AMOUNT);
     createParticipant(isActive, applicant, application.project_name, application.project_type, application.range, application.link, application.hasGovernance, application.token_name, application.max_supply, application.max_reward, application.mag_num);
   }
 
@@ -162,7 +178,7 @@ contract Primary is VRFConsumerBase {
     Auction storage auction = auctions[idx];
     require(auction.applications[applicant].range != 0, "This applicant did not apply.");
     auction.applications[applicant].state = 2;
-    cellToken.transfer(applicant, PLEDGE_AMOUNT);
+    ERC20TokenInterface(_bidTokens[0].tokenAddress).transfer(applicant, PLEDGE_AMOUNT);
   }
 
   /**
@@ -174,7 +190,7 @@ contract Primary is VRFConsumerBase {
     Auction storage auction = auctions[idx];
     require(auction.applications[msg.sender].range != 0, "This applicant did not apply.");
     require(auction.applications[msg.sender].state == 0, "Your application has already approved or declined");
-    cellToken.transfer(msg.sender, PLEDGE_AMOUNT);
+    ERC20TokenInterface(_bidTokens[0].tokenAddress).transfer(msg.sender, PLEDGE_AMOUNT);
   }
 
   function createApprovedParticipant(uint isActive, address _participant, string memory _name, bool _type, uint st_range, uint end_range, string memory _metaURI, bool hasGovernance, string memory token_name, uint256 max_supply, uint256 max_reward, uint256 mag) external onlyOwner {
@@ -233,6 +249,10 @@ contract Primary is VRFConsumerBase {
   }
 
   /**
+   * @notice 
+   */
+
+  /**
    * @notice returns current deployed participant contracts
    * @return array of participant contract addresses
    * 
@@ -280,12 +300,12 @@ contract Primary is VRFConsumerBase {
   function selectWinner() external {
     require(auctionFinishTime != 0, 'Auction Finish Time is not determined yet.');
     Auction storage auction = auctions[actIdx];
-    uint winnerIndex = 0;
+    uint256 winnerIndex = 0;
     uint256 winnerScore = 0;
-    uint i;
+    uint256 i;
     for ( i = 0 ; i < auction.deployedParticipants.length; i++ ) {
       uint256 totalScore = auction.deployedParticipants[i].finalizeAuction(auctionFinishTime);
-      if (totalScore > winnerScore) {
+      if (totalScore >= auction.minimalCellSlotPrice && totalScore > winnerScore) {
         winnerIndex = i;
         winnerScore = totalScore;
       }
@@ -302,8 +322,8 @@ contract Primary is VRFConsumerBase {
     auction.auctionState = 4;
     address winnerAddress = address(auction.deployedParticipants[winnerIndex]);
     Application storage winnerApplication = auction.applications[winnerAddress];
-    uint start_range = winnerApplication.range / 100;
-    uint end_range = winnerApplication.range % 100;
+    uint256 start_range = winnerApplication.range / 100;
+    uint256 end_range = winnerApplication.range % 100;
     uint256 rank = end_range - start_range + 1;
     mintSlotTo(winnerAddress, rank);
     auctionFinished(winnerAddress);
@@ -338,6 +358,9 @@ contract Primary is VRFConsumerBase {
     cellSlots = CellSlotsInterface(newAddress);
   }
 
+  /**
+   *
+   */
   function setMinimalCellSlotPrice(uint isActive, uint256 price) external onlyOwner {
     uint256 idx = isActive == 0 ? actIdx  : 1 - actIdx;
     require(price > 0, "The price should be larger than 0.");
@@ -411,4 +434,68 @@ contract Primary is VRFConsumerBase {
   function burnSlot(uint256 tokenId) external onlyOwner {
     cellSlots.burn(tokenId);
   }
+
+  function withdrawFund(address participant_, address recepient_, address tokenAddress) external onlyOwner {
+    Participant(participant_).withdrawFund(recepient_, tokenAddress);
+  }
+
+  /**
+   * @notice Add a biddable token to the list. Bidders can also bid to the auction with this token.
+   */
+  function addBidToken(address tokenAddress, uint256 rate, bool isLpToken, uint256 ageRank) external onlyOwner {
+    _allTokensIndex[tokenAddress] = _bidTokens.length;
+    _bidTokens.push(BidToken({
+      tokenAddress: tokenAddress,
+      rate: rate,
+      isLpToken: isLpToken,
+      ageRank: ageRank
+    }));
+  }
+
+  /**
+   * @notice Remove a biddable token from the list. Bidders can't bid to the auction with this token.
+   */
+  function removeBidToken(address tokenAddress) external onlyOwner {
+    // To prevent a gap in the tokens array, we store the last token in the index of the token to delete, and
+    // then delete the last slot (swap and pop).
+
+    uint256 lastTokenIndex = _bidTokens.length - 1;
+    uint256 tokenIndex = _allTokensIndex[tokenAddress];
+
+    // When the token to delete is the last token, the swap operation is unnecessary. However, since this occurs so
+    // rarely (when the last added token is removed) that we still do the swap here to avoid the gas cost of adding
+    // an 'if' statement
+    BidToken storage lastToken = _bidTokens[lastTokenIndex];
+
+    _bidTokens[tokenIndex] = lastToken; // Move the last token to the slot of the to-delete token
+    _allTokensIndex[lastToken.tokenAddress] = tokenIndex; // Update the moved token's index
+
+    // This also deletes the contents at the last position of the array
+    delete _allTokensIndex[tokenAddress];
+    _bidTokens.pop();
+  }
+
+  function getTokenIndexByAddress(address tokenAddress) external view returns(uint256) {
+    return _allTokensIndex[tokenAddress];
+  }
+
+  function getBidTokenByIndex(uint256 index) external view returns (address, uint256, bool, uint256) {
+    require(index < _bidTokens.length, 'Index out of size');
+    return (_bidTokens[index].tokenAddress, _bidTokens[index].rate, _bidTokens[index].isLpToken, _bidTokens[index].ageRank);
+  }
+
+  /**
+    @notice Add bid to a specific project manually by owener.
+   */
+  // function addBidToProject(address participant, address token, uint256 amount, address voter) external onlyOwner {
+    
+  // }
 }
+
+//TODO: Able to claim back funds after lock period
+//Minimal Score
+//TODO: there could be no winner.
+//TODO: Claim back funds after auction finished
+//TODO: Claim back PLEDGE funds after 2 weeks of apply
+//TODO: Add bid manually (score)
+//TODO: providing LP-tokens after auction wins

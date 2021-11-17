@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.0;
+pragma solidity 0.8.9;
 
-interface CellTokenInterface {
+interface ERC20TokenInterface {
     function transferFrom(address sender, address recipient, uint256 amount) external returns (bool);
     function transfer(address recipient, uint256 amount) external returns (bool);
+    function balanceOf(address owner) external returns (uint256);
+}
+
+interface PrimaryInterface {
+    function getTokenIndexByAddress(address tokenAddress) external view returns (uint8);
+    function getBidTokenByIndex(uint8 index) external view returns (address, uint256, bool, uint256);
 }
 
 /**
@@ -15,16 +21,26 @@ contract Participant {
     struct Fund_event {
         address voter;
         uint256 voteTime;
+        address token;
         uint256 value;
-        uint256 start_range;
-        uint256 end_range;
+        uint256 score;
+        uint8 start_range;
+        uint8 end_range;
     }
 
     struct Fund {
         uint256 score;
-        uint256 start_range;
-        uint256 end_range;
-        uint256 amount;
+        uint8 start_range;
+        uint8 end_range;
+        mapping(address=>uint256) amounts;
+        address[] fundTokens;
+    }
+
+    struct BidToken {
+        address tokenAddress;
+        uint256 rate;
+        bool isLpToken;
+        uint256 ageRank;
     }
 
     /**
@@ -59,6 +75,7 @@ contract Participant {
     uint256 public finalTotalScore = 0;
     mapping(address => Fund) public finalFundByVoter;
     address[] public finalVoters;
+    mapping(address => uint256) voterIndexes;
     uint256 public finalNumOfVoters = 0;
 
     bool public hasGovernance = false;
@@ -67,11 +84,8 @@ contract Participant {
     string public GT_Name;
     uint256 public MAX_SUPPLY = 0;
     uint256 public MAX_REWARD = 0;
-    uint256 public MAG = 1;
+    uint public MAG = 1;
     uint256 public estimatedTotalGoverns = 0;
-
-    CellTokenInterface cellToken;
-
 
     modifier onlyManager() {
       require(msg.sender == manager);
@@ -101,7 +115,6 @@ contract Participant {
         start_block = st_range;
         end_block = end_range;
         hasGovernance = false;
-        cellToken = CellTokenInterface(0x26c8AFBBFE1EBaca03C2bB082E69D0476Bffe099);
     }
 
     function setGovernanceTokenInfo(string memory token_name, uint256 m_supply, uint256 m_reward, uint256 mag) external onlyPrimary {
@@ -115,25 +128,27 @@ contract Participant {
     /**
     * @notice Vote funds to the project. if it is a private project, only the manager can vote to it.
     */
-    function vote(uint256 st_range, uint256 end_range, uint256 amount) external {
+    function vote(uint8 st_range, uint8 end_range, uint256 amount, address tokenAddress) external {
         require(state == 1, "You can only vote while the auction is in active.");
         require(st_range <= end_range, "End time must be bigger than start time");
         require(st_range >= start_block, "Start range must be larger then the project's.");
         require(end_range <= end_block, "End range must be lower then the project's.");
-        require(amount > 0, "You should vote at least more than 0 CELL");
+        require(amount > 0, "You should vote at least more than 0");
         if (participant_type == false) {
             require(msg.sender == manager, "This is private project. You can't vote to this project.");
         }
+        uint8 tokenIndex = PrimaryInterface(primary).getTokenIndexByAddress(tokenAddress);
+        require(tokenIndex != 0, 'Invalid Token Address');
+        (,uint rate,,) = PrimaryInterface(primary).getBidTokenByIndex(tokenIndex);
         Fund storage _userFund = fundsByVoter[msg.sender];
         require((_userFund.end_range == 0) || (st_range <= _userFund.end_range && end_range >= _userFund.start_range), "Can not have split range");
-        uint256 score = amount * (end_range - st_range + 1);
+        uint256 score = amount * (end_range - st_range + 1) * rate;
         if (hasGovernance == true && MAX_SUPPLY != 0) {
             require(estimatedTotalGoverns+score*MAG <= MAX_REWARD, 'Reached to MAX_REWARD');
             estimatedTotalGoverns += score*MAG;
         }
 
-        // require(cellToken.transferFrom(msg.sender, address(this), amount));
-        cellToken.transferFrom(msg.sender, address(this), amount);
+        ERC20TokenInterface(tokenAddress).transferFrom(msg.sender, address(this), amount);
 
         if (_userFund.score == 0) {
             voters.push(msg.sender);
@@ -141,7 +156,10 @@ contract Participant {
         }
 
         _userFund.score += score;
-        _userFund.amount += amount;
+        if (_userFund.amounts[tokenAddress] == 0) {
+            _userFund.fundTokens.push(tokenAddress);
+        }
+        _userFund.amounts[tokenAddress] += amount;
         if (st_range < _userFund.start_range) _userFund.start_range = st_range;
         if (end_range > _userFund.end_range) _userFund.end_range = end_range;
 
@@ -150,7 +168,9 @@ contract Participant {
         Fund_event memory newFund = Fund_event({
             voter: msg.sender,
             voteTime: block.timestamp,
+            token: tokenAddress,
             value: amount,
+            score: score,
             start_range: st_range,
             end_range: end_range
         });
@@ -201,19 +221,22 @@ contract Participant {
         if (_finalized == true) {
             return finalTotalScore;
         }
-        uint i = 0;
+        uint16 i = 0;
         auctionFinishTime = _auctionFinishTime;
         for (i = 0; i < voteCount; i++) {
             Fund_event storage evt = funds[i];
             if (evt.voteTime > auctionFinishTime) break;
-            finalTotalScore += evt.value*(evt.end_range - evt.start_range);
+            finalTotalScore += evt.score;
             Fund storage fund = finalFundByVoter[evt.voter];
             if (fund.score == 0) {
                 finalVoters.push(evt.voter);
                 finalNumOfVoters ++;
             }
-            fund.score += evt.value * (evt.end_range - evt.start_range);
-            fund.amount += evt.value;
+            fund.score += evt.score;
+            if (fund.amounts[evt.token] == 0) {
+                fund.fundTokens.push(evt.token);
+            }
+            fund.amounts[evt.token] += evt.value;
             if (fund.start_range > evt.start_range) fund.start_range = evt.start_range;
             if (fund.end_range < evt.end_range) fund.end_range = evt.end_range;
         }
@@ -222,18 +245,33 @@ contract Participant {
     }
     
     /**
-     * @notice refunds all the funds that voter contributes to the project during the auction open phase.
-       this would be happen in the case which the project failed in the auction
+     * @notice Claim back funds after auction finishes (perhas lose the auction)
      */
     function reFundAll() external {
         require(state == 0, 'Only able to fund on pending state');
         require(isBlocked == false || blockedType == false, 'This project has blocked. You can not reclaim.');
         Fund storage fund = finalFundByVoter[msg.sender];
         require (fund.end_range < block.timestamp, 'Your fund is locked.');
-        require(fund.amount  > 0, 'No fund for you.');
+        // BidToken[] = PrimaryInterface(primary).bidTokens();
+        // require(fund.amount  > 0, 'No fund for you.');
         // require(cellToken.transferFrom(address(this), msg.sender, fund.amount), 'Insufficient funds');
-        cellToken.transferFrom(address(this), msg.sender, fund.amount);
-        fund.amount = 0;
+        uint256 tokenCnt = fund.fundTokens.length;
+        require(tokenCnt > 0, 'No fund for you');
+        for (uint8 i = 0; i < tokenCnt; i++) {
+            address tokenAddress = fund.fundTokens[i];
+            uint256 amount = fund.amounts[tokenAddress];
+            if (amount > 0) {
+                ERC20TokenInterface(tokenAddress).transferFrom(address(this), msg.sender, amount);
+            }
+        }
+
+        uint256 lastIndex = finalVoters.length - 1;
+        uint256 voterIndex = voterIndexes[msg.sender];
+        finalVoters[voterIndex] = finalVoters[lastIndex];
+        voterIndexes[finalVoters[lastIndex]] = voterIndex;
+        finalVoters.pop();
+        delete voterIndexes[msg.sender];
+        delete finalFundByVoter[msg.sender];
     }
     
     /**
@@ -244,10 +282,19 @@ contract Participant {
         require(state != 1, 'Unable to refund while auction duration.');
         Fund storage _fund = fundsByVoter[msg.sender];
         Fund storage __fund = finalFundByVoter[msg.sender];
-        require(_fund.amount - __fund.amount > 0, 'No fund for you.');
-        // require(cellToken.transferFrom(address(this), msg.sender, _fund.amount - __fund.amount), 'Insufficient funds');
-        cellToken.transferFrom(address(this), msg.sender, _fund.amount - __fund.amount);
-        _fund.amount = 0;
+        uint256 tokenCnt = _fund.fundTokens.length;
+        require(tokenCnt > 0, 'No fund for you');
+        for (uint8 i = 0; i < tokenCnt; i++) {
+            address tokenAddress = _fund.fundTokens[i];
+            uint256 amount1 = _fund.amounts[tokenAddress];
+            uint256 amount2 = __fund.amounts[tokenAddress];
+            if (amount1 > amount2) {
+                ERC20TokenInterface(tokenAddress).transferFrom(address(this), msg.sender, amount1-amount2);
+            }
+        }
+        // // require(cellToken.transferFrom(address(this), msg.sender, _fund.amount - __fund.amount), 'Insufficient funds');
+        // cellToken.transferFrom(address(this), msg.sender, _fund.amount - __fund.amount);
+        // _fund.amount = 0;
     }
 
     function getParticipantInfo() view external returns (uint256 last_score, address bidder, bool isCrowdloan, uint256 st_rng, uint256 end_rng, uint256 totalValue, string memory project_name, address owner, string memory uri, string memory token_name, uint256 totalSupply, uint256 mag) {
@@ -269,6 +316,9 @@ contract Participant {
         mag = MAG;
     }
 
+    /**
+     * @notice Transfer ownership of the project.
+     */
     function transferOwnership(address owner) external onlyManager {
         require(owner != address(0), 'The address should not be null.');
         governsByVoter[owner] = governsByVoter[manager];
@@ -276,7 +326,16 @@ contract Participant {
         manager = owner;
     }
 
-    function withdrawFund(address recipient) external onlyPrimary {
-        cellToken.transfer(recipient, totalScore/MAG);
+    /**
+     * @notice Change primary contract address.
+     */
+    function changePrimary(address primary_) external onlyPrimary {
+        require(primary_ != address(0), 'The address should not be null.');
+        primary = primary_;
+    }
+
+    function withdrawFund(address recipient, address tokenAddress) external onlyPrimary {
+        uint256 balance = ERC20TokenInterface(tokenAddress).balanceOf(address(this));
+        ERC20TokenInterface(tokenAddress).transfer(recipient, balance);
     }
 }
