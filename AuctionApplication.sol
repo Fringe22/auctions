@@ -153,7 +153,7 @@ contract ApplicationPrimary {
       The pledge will return back to applicant.
    */
     function approve(uint256 projectId) external payable onlyOwner {
-        Application storage application = auctions[idx].applications[projectId];
+        Application storage application = applications[projectId];
         require(application.range != 0, "This applicant did not apply.");
         application.state = 1;
         ERC20TokenInterface(CELL).transfer(applicant, PLEDGE_AMOUNT);
