@@ -2,91 +2,124 @@
 pragma solidity 0.8.9;
 
 import "@chainlink/contracts/src/v0.8/VRFConsumerBase.sol";
+import "@openzeppelin/contracts/access/Ownable.sol";
 
-contract TotalAuction is VRFConsumerBase {
+contract TotalAuction is VRFConsumerBase, Ownable {
     uint256[] public participants;
 
     uint256 minimalCost;
     uint8 maxRange;
 
-    uint256 startblock;
-    uint256 midblock;
-    uint256 endblock;
-    uint256 finalblock;
+    uint256 startTimestamp;
+    uint256 midTimestamp;
+    uint256 endTimestamp;
+    uint256 finalTimestamp;
+
+    uint8 public auctionState;
 
     bytes32 internal keyHash;
     uint256 internal fee;
 
+    struct BID {
+        uint256 auctionID;
+        uint256 projectID;
+        address owner;
+        uint256 timestamp;
+        uint8 chainID;
+        address tokenAddress;
+        uint256 amount;
+        uint256 score;
+    }
+
+    struct TokenFund {
+        address owner;
+        address token;
+        uint256 amount;
+    }
+
+    TokenFund[] public lockingFunds;
+    TokenFund[] public claimFunds;
+
+    mapping(uint256 => uint256) scores;
+    uint256 maxScore;
+    uint256 winnerProjectID;
+
+    mapping(address => mapping(address => uint256)) public lockingFundsIndex;
+    mapping(address => mapping(address => uint256)) public claimFundsIndex;
+
+    BID[] public bids;
+    uint256 public totalBids;
+
     /**
      * Constructor inherits VRFConsumerBase
      *
-     * Network: Ropsten
-     * Chainlink VRF Coordinator address: 0xf720CF1B963e0e7bE9F58fd471EFa67e7bF00cfb
-     * LINK token address: 0x20fE562d797A42Dcb3399062AE9546cd06f63280
-     * Key Hash: 0xced103054e349b8dfb51352f0f8fa9b5d20dde3d06f9f43cb2b85bc64b238205
-     * Key Hash: 1 LINK
+     * Network: Polygon Mumbai Testnet
+     * Chainlink VRF Coordinator address: 0x8C7382F9D8f56b33781fE506E897a4F1e2d17255
+     * LINK token address: 0x326C977E6efc84E512bB9C30f76E30c160eD06FB
+     * Key Hash: 0x6e75b569a01ef56d18cab6a8e71e6600d6ce853834d4a5748b720d06f878b3a4
+     * Key Hash: 0.0001 LINK
      *
-     * Network: Mainnet
-     * Chainlink VRF Coordinator address: 0xf0d54349aDdcf704F77AE15b96510dEA15cb7952
-     * LINK token address: 0x514910771AF9Ca656af840dff83E8264EcF986CA
-     * Key Hash: 0xAA77729D3466CA35AE8D28B3BBAC7CC36A5031EFDC430821C02BC31A238AF445
-     * Key Hash: 2 LINK
+     * Network: Polygon Mainnet
+     * Chainlink VRF Coordinator address: 0x3d2341ADb2D31f1c5530cDC622016af293177AE0
+     * LINK token address: 0xb0897686c545045aFc77CF20eC7A532E3120E0F1
+     * Key Hash: 0xf86195cf7690c55907b2b611ebb7343a6f649bff128701cc542f0569e2c549da
+     * Key Hash: 0.0001 LINK
      */
     constructor()
         VRFConsumerBase(
-            0xf0d54349aDdcf704F77AE15b96510dEA15cb7952, // VRF Coordinator
-            0x514910771AF9Ca656af840dff83E8264EcF986CA // LINK Token
+            0x8C7382F9D8f56b33781fE506E897a4F1e2d17255, // VRF Coordinator
+            0x326C977E6efc84E512bB9C30f76E30c160eD06FB // LINK Token
         )
     {
-        keyHash = 0xAA77729D3466CA35AE8D28B3BBAC7CC36A5031EFDC430821C02BC31A238AF445;
-        fee = 2 * 10**18; // 1 LINK (Varies by network)
+        keyHash = 0x6e75b569a01ef56d18cab6a8e71e6600d6ce853834d4a5748b720d06f878b3a4;
+        fee = 0.0001 * 10**18; // 1 LINK (Varies by network)
     }
 
     /**
-     * @notice A participant deploys it's own contract to participate in the auction.
-     * @param _name name of the participant project
-     * @param _type type of the project it could be primary or community.
-     * @param _metaURI additional info for project like token name, bio for project, icon uri on ipfs etc.
+     * @notice starts candle auction for particular contract. only owner can do this.
      */
-    function createParticipant(
-        uint256 isActive,
-        address _participant,
-        string memory _name,
-        bool _type,
-        uint256 range,
-        string memory _metaURI,
-        bool hasGovernance,
-        string memory token_name,
-        uint256 max_supply,
-        uint256 max_reward,
-        uint256 mag
-    ) private {
-        require(isActive == 0 || isActive == 1, "Invalid isActive param.");
-        uint256 idx = isActive == 0 ? actIdx : 1 - actIdx;
-        Auction storage auction = auctions[idx];
-        Participant newParticipant = new Participant(
-            _participant,
-            _name,
-            _type,
-            range / 100,
-            range % 100,
-            _metaURI
+    function startAuction() external onlyOwner {
+        delete bids;
+        totalBids = 0;
+        startTimestamp = block.timestamp;
+        midTimestamp = startTimestamp + 2*86400;
+        auctionState = 1;
+    }
+
+    /**
+    * @notice auction has finished and it doesn't accept votes anymore.
+        It will determine the auction close time retroactively by choosing random moment during the ending phase duration.
+   */
+    function finishAuction() external onlyOwner {
+        endTimestamp = block.timestamp;
+        auctionState = 2;
+        getRandomNumber();
+    }
+
+    function addBid(
+        uint256 auctionID,
+        uint256 projectID,
+        address owner,
+        uint256 timestamp,
+        uint8 chainID,
+        address tokenAddress,
+        uint256 amount,
+        uint256 score
+    ) external onlyOwner {
+        require(auctionState == 1, 'auction not active');
+        bids.push(
+            BID(
+                auctionID,
+                projectID,
+                owner,
+                timestamp,
+                chainID,
+                tokenAddress,
+                amount,
+                score
+            )
         );
-        if (hasGovernance) {
-            newParticipant.setGovernanceTokenInfo(
-                token_name,
-                max_supply,
-                max_reward,
-                mag
-            );
-        }
-        if (auction.auctionState == 2) {
-            newParticipant.startAuction();
-        }
-        auction.managerIndex[_participant] = auction
-            .deployedParticipants
-            .length;
-        auction.deployedParticipants.push(newParticipant);
+        totalBids ++;
     }
 
     function getRandomNumber() internal returns (bytes32 requestId) {
@@ -101,97 +134,60 @@ contract TotalAuction is VRFConsumerBase {
         bytes32, /*requestId*/
         uint256 randomness
     ) internal override {
-        auctionFinishTime =
-            auctionEndPhaseStartTime +
-            (randomness % (auctionEndTime - auctionEndPhaseStartTime));
+        finalTimestamp =
+            midTimestamp +
+            (randomness % (endTimestamp - midTimestamp));
+        finalizeAuction();
     }
 
     /**
-     * @notice starts candle auction for particular contract. only owner can do this.
-     * @param startTime_ This is the time when the auction starts. Contributers can vote their funds from this time.
-     * @param endPhaseStartTime_ From this time, the auction can be finished. Nobody knows. It will be determined randomly after auction has finished.
-     */
-    function startAuction(uint256 startTime_, uint256 endPhaseStartTime_)
-        external
-        onlyOwner
-    {
-        Auction storage auction = auctions[actIdx];
-        require(
-            auction.deployedParticipants.length > 0,
-            "No participants for the auction"
-        );
-        auctionStartTime = startTime_;
-        auctionEndPhaseStartTime = endPhaseStartTime_;
-        auction.auctionState = 2;
-        uint256 i;
-        for (i = 0; i < auction.deployedParticipants.length; i++)
-            auction.deployedParticipants[i].startAuction();
-    }
-
-    /**
-   * @notice auction has finished and it doesn't accept votes anymore.
-      It will determine the auction close time retroactively by choosing random moment during the ending phase duration.
-   * @param endTime_ Time that the auction was ended. The real finished time will be determined randomly between endPhaseTime and endTime.
-   */
-    function finishVoting(uint256 endTime_) external onlyOwner {
-        require(
-            auctionStartTime != 0 && auctionEndPhaseStartTime != 0,
-            "The auction did not started"
-        );
-        require(
-            endTime_ >= auctionEndPhaseStartTime,
-            "It can be only finished during auction ending phase time."
-        );
-        auctionEndTime = endTime_;
-        auctions[actIdx].auctionState = 3;
-        getRandomNumber();
-    }
-
-    /**
-  * @notice selects winner after auction closed. The participant who bids hight cells will be the winner.
+    * @notice selects winner after auction closed. The participant who bids hight cells will be the winner.
             mints a NFT for winner.
-  */
-    function selectWinner() external {
-        require(
-            auctionFinishTime != 0,
-            "Auction Finish Time is not determined yet."
-        );
-        Auction storage auction = auctions[actIdx];
-        uint256 winnerIndex = 0;
-        uint256 winnerScore = 0;
+    */
+    function finalizeAuction() internal {
         uint256 i;
-        for (i = 0; i < auction.deployedParticipants.length; i++) {
-            uint256 totalScore = auction
-                .deployedParticipants[i]
-                .finalizeAuction(auctionFinishTime);
-            if (
-                totalScore > winnerScore &&
-                totalScore >= auction.minimalCellSlotPrice
-            ) {
-                winnerIndex = i;
-                winnerScore = totalScore;
+        for (i = 0; i < totalBids; i++) {
+            BID storage bid = bids[i];
+            if (bid.timestamp > finalTimestamp) break;
+            scores[bid.projectID] += bid.score;
+            if (scores[bid.projectID] > maxScore) {
+                maxScore = scores[bid.projectID];
+                winnerProjectID = bid.projectID;
             }
         }
 
-        // require(winnerScore >= auction.minimalCellSlotPrice, "No one collected more than the minimal score.");
-        for (i = 0; i < auction.deployedParticipants.length; i++) {
-            if (i == winnerIndex) {
-                auction.deployedParticipants[i].auctionWinned();
+        for (i = 0; i < totalBids; i++) {
+            BID storage bid = bids[i];
+            if (
+                bid.timestamp < finalTimestamp && bid.projectID == winnerProjectID
+            ) {
+                if (lockingFundsIndex[bid.owner][bid.tokenAddress] > 0) {
+                    lockingFunds[
+                        lockingFundsIndex[bid.owner][bid.tokenAddress] - 1
+                    ].amount += bid.amount;
+                } else {
+                    lockingFundsIndex[bid.owner][bid.tokenAddress] =
+                        lockingFunds.length +
+                        1;
+                    lockingFunds[
+                        lockingFundsIndex[bid.owner][bid.tokenAddress] - 1
+                    ] = TokenFund(bid.owner, bid.tokenAddress, bid.amount);
+                }
             } else {
-                auction.deployedParticipants[i].auctionFailed();
+                if (claimFundsIndex[bid.owner][bid.tokenAddress] > 0) {
+                    claimFunds[claimFundsIndex[bid.owner][bid.tokenAddress] - 1]
+                        .amount += bid.amount;
+                } else {
+                    claimFundsIndex[bid.owner][bid.tokenAddress] =
+                        claimFunds.length +
+                        1;
+                    claimFunds[
+                        claimFundsIndex[bid.owner][bid.tokenAddress] - 1
+                    ] = TokenFund(bid.owner, bid.tokenAddress, bid.amount);
+                }
             }
         }
-        auction.auctionState = 4;
-        address winnerAddress = address(
-            auction.deployedParticipants[winnerIndex]
-        );
-        Application storage winnerApplication = auction.applications[
-            winnerAddress
-        ];
-        uint256 start_range = winnerApplication.range / 100;
-        uint256 end_range = winnerApplication.range % 100;
-        uint256 rank = end_range - start_range + 1;
-        mintSlotTo(winnerAddress, rank);
-        auctionFinished(winnerAddress);
+
+        auctionState = 3;
     }
 }
