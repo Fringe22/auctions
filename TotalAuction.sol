@@ -7,13 +7,13 @@ import "@openzeppelin/contracts/access/Ownable.sol";
 contract TotalAuction is VRFConsumerBase, Ownable {
     uint256[] public participants;
 
-    uint256 minimalCost;
-    uint8 maxRange;
+    uint256 public minimalCost;
+    uint8 public maxRange;
 
-    uint256 startTimestamp;
-    uint256 midTimestamp;
-    uint256 endTimestamp;
-    uint256 finalTimestamp;
+    uint256 public startTimestamp;
+    uint256 public midTimestamp;
+    uint256 public endTimestamp;
+    uint256 public finalTimestamp;
 
     uint8 public auctionState;
 
@@ -35,14 +35,15 @@ contract TotalAuction is VRFConsumerBase, Ownable {
         address owner;
         address token;
         uint256 amount;
+        uint8 chainID;
     }
 
     TokenFund[] public lockingFunds;
     TokenFund[] public claimFunds;
 
     mapping(uint256 => uint256) scores;
-    uint256 maxScore;
-    uint256 winnerProjectID;
+    uint256 public maxScore;
+    uint256 public winnerProjectID;
 
     mapping(address => mapping(address => uint256)) public lockingFundsIndex;
     mapping(address => mapping(address => uint256)) public claimFundsIndex;
@@ -82,7 +83,7 @@ contract TotalAuction is VRFConsumerBase, Ownable {
         delete bids;
         totalBids = 0;
         startTimestamp = block.timestamp;
-        midTimestamp = startTimestamp + 2*86400;
+        midTimestamp = startTimestamp;// + 2*86400;
         auctionState = 1;
     }
 
@@ -159,7 +160,7 @@ contract TotalAuction is VRFConsumerBase, Ownable {
         for (i = 0; i < totalBids; i++) {
             BID storage bid = bids[i];
             if (
-                bid.timestamp < finalTimestamp && bid.projectID == winnerProjectID
+                bid.timestamp <= finalTimestamp && bid.projectID == winnerProjectID
             ) {
                 if (lockingFundsIndex[bid.owner][bid.tokenAddress] > 0) {
                     lockingFunds[
@@ -169,9 +170,7 @@ contract TotalAuction is VRFConsumerBase, Ownable {
                     lockingFundsIndex[bid.owner][bid.tokenAddress] =
                         lockingFunds.length +
                         1;
-                    lockingFunds[
-                        lockingFundsIndex[bid.owner][bid.tokenAddress] - 1
-                    ] = TokenFund(bid.owner, bid.tokenAddress, bid.amount);
+                    lockingFunds.push(TokenFund(bid.owner, bid.tokenAddress, bid.amount, bid.chainID));
                 }
             } else {
                 if (claimFundsIndex[bid.owner][bid.tokenAddress] > 0) {
@@ -181,9 +180,7 @@ contract TotalAuction is VRFConsumerBase, Ownable {
                     claimFundsIndex[bid.owner][bid.tokenAddress] =
                         claimFunds.length +
                         1;
-                    claimFunds[
-                        claimFundsIndex[bid.owner][bid.tokenAddress] - 1
-                    ] = TokenFund(bid.owner, bid.tokenAddress, bid.amount);
+                    claimFunds.push(TokenFund(bid.owner, bid.tokenAddress, bid.amount, bid.chainID));
                 }
             }
         }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.10;
+pragma solidity 0.8.11;
 
 interface ERC20TokenInterface {
     function transferFrom(
@@ -13,6 +13,8 @@ interface ERC20TokenInterface {
         returns (bool);
 
     function balanceOf(address owner) external returns (uint256);
+
+    function decimals() external returns (uint256);
 }
 
 /**
@@ -117,10 +119,11 @@ contract ApplicationPrimary {
         );
         require(amount > 0, "You should vote at least more than 0");
 
-        ERC20TokenInterface(tokenAddress).transferFrom(
+        ERC20TokenInterface bidToken = ERC20TokenInterface(tokenAddress);
+        bidToken.transferFrom(
             msg.sender,
             address(this),
-            amount
+            amount * (10 ** bidToken.decimals())
         );
 
         emit BID(
