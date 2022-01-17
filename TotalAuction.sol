@@ -130,7 +130,6 @@ contract TotalAuction is VRFConsumerBase, Ownable {
         );
         return requestRandomness(keyHash, fee);
     }
-
     function fulfillRandomness(
         bytes32, /*requestId*/
         uint256 randomness
@@ -140,7 +139,7 @@ contract TotalAuction is VRFConsumerBase, Ownable {
             (randomness % (endTimestamp - midTimestamp));
         finalizeAuction();
     }
-
+    
     /**
     * @notice selects winner after auction closed. The participant who bids hight cells will be the winner.
             mints a NFT for winner.
@@ -156,7 +155,6 @@ contract TotalAuction is VRFConsumerBase, Ownable {
                 winnerProjectID = bid.projectID;
             }
         }
-
         for (i = 0; i < totalBids; i++) {
             BID storage bid = bids[i];
             if (
@@ -186,5 +184,13 @@ contract TotalAuction is VRFConsumerBase, Ownable {
         }
 
         auctionState = 3;
+    }
+
+    function getClaimFunds() public returns (TokenFund[] memory) {
+        return claimFunds;
+    }
+
+    function getLockFunds() public returns (TokenFund[] memory) {
+        return lockingFunds;
     }
 }
