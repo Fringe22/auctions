@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.11;
 
+import "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+
 interface ERC20TokenInterface {
     function transferFrom(
         address sender,
@@ -24,6 +26,7 @@ interface ERC20TokenInterface {
         This starts and finishes auction, and selects the winner participant and mint slot NFT for it.
  */
 contract ApplicationPrimary {
+    using Strings for uint256;
     event Apply(
         uint256 auctionID,
         address indexed participant,
@@ -35,7 +38,7 @@ contract ApplicationPrimary {
         address sc_address
     );
 
-    event ClaimFund(uint256 projectID, address receiver);
+    event ReturnFund(uint256 projectID, address receiver);
 
     event BID(
         uint256 projectID,
@@ -51,6 +54,8 @@ contract ApplicationPrimary {
     address public owner;
 
     address CELL = 0x0F6f1C32642cAC8d865FAF4e2ea87996f95515Cc;
+
+    address ADMIN_ADDRESS = 0xBBC6232725EAf504c53A09cFf63b1186BCAc6316;
 
     /**
      * @dev Throws if called by any account other than the owner.
@@ -98,9 +103,9 @@ contract ApplicationPrimary {
    * @notice Owner can approve or decline the applications. Approved applications can participate in the auction.
       The pledge will return back to applicant.
    */
-    function claimFund(uint256 projectID, address receiver) external onlyOwner {
+    function returnFund(uint256 projectID, address receiver) external onlyOwner {
         ERC20TokenInterface(CELL).transfer(receiver, PLEDGE_AMOUNT);
-        emit ClaimFund(projectID, receiver);
+        emit ReturnFund(projectID, receiver);
     }
 
     /**
@@ -137,6 +142,17 @@ contract ApplicationPrimary {
         );
     }
 
+    function claimFund(string memory _owner, string memory _tokenAddress, uint256 tokenAmount, bytes memory signature) external {
+        string memory signMsg = string(abi.encodePacked(_owner, _tokenAddress, tokenAmount.toString()));
+        bytes32 digest = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n", (bytes(signMsg).length).toString(), signMsg));
+        address signer = ECDSA.recover(digest, signature);
+        require(signer == ADMIN_ADDRESS, "Data verification error");
+        address ownerAddress = parseAddr(_owner);
+        address tokenAddress = parseAddr(_tokenAddress);
+        uint256 decimals = ERC20TokenInterface(tokenAddress).decimals();
+        ERC20TokenInterface(tokenAddress).transfer(ownerAddress, tokenAmount * 10**decimals);
+    }
+
     /**
      * @notice Transfer the ownership of the primary contract.
      */
@@ -144,4 +160,32 @@ contract ApplicationPrimary {
         require(newOwner != address(0), "Owner address should not be null");
         owner = newOwner;
     }
+
+    function parseAddr(string memory _a) internal pure returns (address _parsedAddress) {
+    bytes memory tmp = bytes(_a);
+    uint160 iaddr = 0;
+    uint160 b1;
+    uint160 b2;
+    for (uint i = 2; i < 2 + 2 * 20; i += 2) {
+        iaddr *= 256;
+        b1 = uint160(uint8(tmp[i]));
+        b2 = uint160(uint8(tmp[i + 1]));
+        if ((b1 >= 97) && (b1 <= 102)) {
+            b1 -= 87;
+        } else if ((b1 >= 65) && (b1 <= 70)) {
+            b1 -= 55;
+        } else if ((b1 >= 48) && (b1 <= 57)) {
+            b1 -= 48;
+        }
+        if ((b2 >= 97) && (b2 <= 102)) {
+            b2 -= 87;
+        } else if ((b2 >= 65) && (b2 <= 70)) {
+            b2 -= 55;
+        } else if ((b2 >= 48) && (b2 <= 57)) {
+            b2 -= 48;
+        }
+        iaddr += (b1 * 16 + b2);
+    }
+    return address(iaddr);
+}
 }
