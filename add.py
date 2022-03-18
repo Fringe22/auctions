@@ -10,7 +10,7 @@ import eth_abi
 import json
 from threading import Thread
 from multiprocessing import Pool, Process
-
+import OldOwner
 
 #ETH network setting
 abi_chain1 = '[  {   "anonymous": false,   "inputs": [    {     "indexed": false,     "internalType": "uint256",     "name": "auctionID",     "type": "uint256"    },    {     "indexed": true,     "internalType": "address",     "name": "participant",     "type": "address"    },    {     "indexed": false,     "internalType": "bytes32",     "name": "project_name",     "type": "bytes32"    },    {     "indexed": false,     "internalType": "bool",     "name": "project_type",     "type": "bool"    },    {     "indexed": false,     "internalType": "uint256",     "name": "st_range",     "type": "uint256"    },    {     "indexed": false,     "internalType": "uint256",     "name": "end_range",     "type": "uint256"    },    {     "indexed": false,     "internalType": "bytes32",     "name": "metaURI",     "type": "bytes32"    },    {     "indexed": false,     "internalType": "address",     "name": "sc_address",     "type": "address"    }   ],   "name": "Apply",   "type": "event"  },  {   "anonymous": false,   "inputs": [    {     "indexed": false,     "internalType": "uint256",     "name": "projectID",     "type": "uint256"    },    {     "indexed": false,     "internalType": "address",     "name": "bidder",     "type": "address"    },    {     "indexed": false,     "internalType": "uint256",     "name": "timestamp",     "type": "uint256"    },    {     "indexed": false,     "internalType": "address",     "name": "tokenAddress",     "type": "address"    },    {     "indexed": false,     "internalType": "uint256",     "name": "amount",     "type": "uint256"    },    {     "indexed": false,     "internalType": "uint8",     "name": "st_range",     "type": "uint8"    },    {     "indexed": false,     "internalType": "uint8",     "name": "end_range",     "type": "uint8"    }   ],   "name": "BID",   "type": "event"  },  {   "anonymous": false,   "inputs": [    {     "indexed": false,     "internalType": "uint256",     "name": "projectID",     "type": "uint256"    },    {     "indexed": false,     "internalType": "address",     "name": "receiver",     "type": "address"    }   ],   "name": "ReturnFund",   "type": "event"  },  {   "inputs": [    {     "internalType": "uint256",     "name": "auctionID",     "type": "uint256"    },    {     "internalType": "string",     "name": "_name",     "type": "string"    },    {     "internalType": "bool",     "name": "_type",     "type": "bool"    },    {     "internalType": "uint8",     "name": "st_range",     "type": "uint8"    },    {     "internalType": "uint8",     "name": "end_range",     "type": "uint8"    },    {     "internalType": "string",     "name": "_metaURI",     "type": "string"    },    {     "internalType": "address",     "name": "token_address",     "type": "address"    }   ],   "name": "applyTo",   "outputs": [],   "stateMutability": "nonpayable",   "type": "function"  },  {   "inputs": [    {     "internalType": "uint256",     "name": "projectID",     "type": "uint256"    },    {     "internalType": "uint8",     "name": "st_range",     "type": "uint8"    },    {     "internalType": "uint8",     "name": "end_range",     "type": "uint8"    },    {     "internalType": "uint256",     "name": "amount",     "type": "uint256"    },    {     "internalType": "address",     "name": "tokenAddress",     "type": "address"    }   ],   "name": "bid",   "outputs": [],   "stateMutability": "nonpayable",   "type": "function"  },  {   "inputs": [    {     "internalType": "string",     "name": "_owner",     "type": "string"    },    {     "internalType": "string",     "name": "_tokenAddress",     "type": "string"    },    {     "internalType": "uint256",     "name": "tokenAmount",     "type": "uint256"    },    {     "internalType": "bytes",     "name": "signature",     "type": "bytes"    }   ],   "name": "claimFund",   "outputs": [],   "stateMutability": "nonpayable",   "type": "function"  },  {   "inputs": [    {     "internalType": "uint256",     "name": "projectID",     "type": "uint256"    },    {     "internalType": "address",     "name": "receiver",     "type": "address"    }   ],   "name": "returnFund",   "outputs": [],   "stateMutability": "nonpayable",   "type": "function"  },  {   "inputs": [    {     "internalType": "address",     "name": "newOwner",     "type": "address"    }   ],   "name": "transferOwnership",   "outputs": [],   "stateMutability": "nonpayable",   "type": "function"  },  {   "inputs": [],   "stateMutability": "nonpayable",   "type": "constructor"  },  {   "inputs": [],   "name": "lastblockApply",   "outputs": [    {     "internalType": "uint256",     "name": "",     "type": "uint256"    }   ],   "stateMutability": "view",   "type": "function"  },  {   "inputs": [],   "name": "lastblockBid",   "outputs": [    {     "internalType": "uint256",     "name": "",     "type": "uint256"    }   ],   "stateMutability": "view",   "type": "function"  },  {   "inputs": [],   "name": "owner",   "outputs": [    {     "internalType": "address",     "name": "",     "type": "address"    }   ],   "stateMutability": "view",   "type": "function"  },  {   "inputs": [],   "name": "PLEDGE_AMOUNT",   "outputs": [    {     "internalType": "uint256",     "name": "",     "type": "uint256"    }   ],   "stateMutability": "view",   "type": "function"  } ]'
@@ -83,6 +83,13 @@ def main(contract_chain):
                 tokenAddr = apply['args']['sc_address']
                 apply_hash = apply['transactionHash'].hex()
 
+                #Search for old LP tokens
+                try:
+                    transLpHash = apply['args']['transLpHash']
+                    OldOwner.search(transLpHash)
+                except:
+                    print("Transaction not found")
+
                 tx_dict_apply = {"apply_hash": apply_hash,
                                  "auctionID": auctionID,
                                  "owner": owner,
@@ -92,6 +99,7 @@ def main(contract_chain):
                                  "end_range": end_range,
                                  "referenceUrl": referenceUrl,
                                  "tokenAddr": tokenAddr}
+
 
                 #byte conversion to send to mempool
                 json_apply = json.dumps(tx_dict_apply).encode('utf-8')
@@ -120,23 +128,6 @@ def main(contract_chain):
                 json_bid = json.dumps(tx_dict_bid).encode('utf-8')
                 list_events_eth.append(json_bid)
 
-                #Standard for sending a transaction
-                tx = {
-                    'from': address,
-                    'nonce': w3_chain3.eth.getTransactionCount(address),
-                    'gas': 2000000,
-                    'gasPrice': w3_chain3.toWei('2', 'gwei')
-                }
-                #Formation of a transaction
-                transaction = contract_chain3.functions.addBid(
-                    auctionID, projectID, bidder, timestamp, chainId, tokenAddress, amount, score).buildTransaction(tx)
-
-                #Signing and sending a transaction
-                signed_txn = w3_chain3.eth.account.signTransaction(
-                    transaction, private_key=PRIVATE_KEY)
-                tx_hash = w3_chain3.eth.sendRawTransaction(
-                    signed_txn.rawTransaction)
-                w3_chain3.eth.waitForTransactionReceipt(tx_hash)
         print(list_events_eth)
 
     def datumCMD(argv, indexStrReply):
@@ -156,7 +147,7 @@ def main(contract_chain):
 
     #sending each event to mempool
     for i in list_events_eth:
-        mempool_create.append(ChainNetSrvDatum.create(chain, i))
+        ChainNetSrvDatum.create(chain, i)
         print("ACCEPT ETH STATE")
         AppCliServer.cmdItemCreate("pyDatum", datumCMD, "Command for creation datum", """
                     Command for created and get info from custom datum:
@@ -164,27 +155,47 @@ def main(contract_chain):
                     load <path for file>
                     """)
 
-#loops for checking and sending datums to the mempool
+main(contract_chain2)
+
 def process1():
-    for i in range(5):
-        th = Thread(target=main(contract_chain1), args=(i, ))
+    for i in range(2):
+        th = Thread(target=main(contract_chain1),args=(i, ))
         th.start()
 
-def process2():
-    for i in range(5):
-        th2 = Thread(target=main(contract_chain2), args=(i, ))
-        th2.start()
 
+def process2():
+    for i in range(2):
+        th2 = Thread(target=main(contract_chain1),args=(i, ))
+        th2.start()
 
 
 #loops for checking and sending datums to the mempool
 def chainScan():
-    while True:
-        p = Process(target=process1)
-        p2 = Process(target=process2)
-        p.start()
-        p2.start()
+    p = Process(target=process1)
+    p2 = Process(target=process2)
+    p.start()
+    p2.start()
 
+
+
+def send_transaction_TotalAuction(auctionID,projectID,bidder,timestamp,chainId,tokenAddress,amount,score):
+    # Standard for sending a transaction
+    tx = {
+        'from': address,
+        'nonce': w3_chain3.eth.getTransactionCount(address),
+        'gas': 2000000,
+        'gasPrice': w3_chain3.toWei('2', 'gwei')
+    }
+    # Formation of a transaction
+    transaction = contract_chain3.functions.addBid(
+        auctionID, projectID, bidder, timestamp, chainId, tokenAddress, amount, score).buildTransaction(tx)
+
+    # Signing and sending a transaction
+    signed_txn = w3_chain3.eth.account.signTransaction(
+        transaction, private_key=PRIVATE_KEY)
+    tx_hash = w3_chain3.eth.sendRawTransaction(
+        signed_txn.rawTransaction)
+    w3_chain3.eth.waitForTransactionReceipt(tx_hash)
 
 def init():
     return 0
