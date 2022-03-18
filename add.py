@@ -8,6 +8,9 @@ from settings import PRIVATE_KEY
 from threading import Timer
 import eth_abi
 import json
+from threading import Thread
+from multiprocessing import Pool, Process
+
 
 #ETH network setting
 abi_chain1 = '[  {   "anonymous": false,   "inputs": [    {     "indexed": false,     "internalType": "uint256",     "name": "auctionID",     "type": "uint256"    },    {     "indexed": true,     "internalType": "address",     "name": "participant",     "type": "address"    },    {     "indexed": false,     "internalType": "bytes32",     "name": "project_name",     "type": "bytes32"    },    {     "indexed": false,     "internalType": "bool",     "name": "project_type",     "type": "bool"    },    {     "indexed": false,     "internalType": "uint256",     "name": "st_range",     "type": "uint256"    },    {     "indexed": false,     "internalType": "uint256",     "name": "end_range",     "type": "uint256"    },    {     "indexed": false,     "internalType": "bytes32",     "name": "metaURI",     "type": "bytes32"    },    {     "indexed": false,     "internalType": "address",     "name": "sc_address",     "type": "address"    }   ],   "name": "Apply",   "type": "event"  },  {   "anonymous": false,   "inputs": [    {     "indexed": false,     "internalType": "uint256",     "name": "projectID",     "type": "uint256"    },    {     "indexed": false,     "internalType": "address",     "name": "bidder",     "type": "address"    },    {     "indexed": false,     "internalType": "uint256",     "name": "timestamp",     "type": "uint256"    },    {     "indexed": false,     "internalType": "address",     "name": "tokenAddress",     "type": "address"    },    {     "indexed": false,     "internalType": "uint256",     "name": "amount",     "type": "uint256"    },    {     "indexed": false,     "internalType": "uint8",     "name": "st_range",     "type": "uint8"    },    {     "indexed": false,     "internalType": "uint8",     "name": "end_range",     "type": "uint8"    }   ],   "name": "BID",   "type": "event"  },  {   "anonymous": false,   "inputs": [    {     "indexed": false,     "internalType": "uint256",     "name": "projectID",     "type": "uint256"    },    {     "indexed": false,     "internalType": "address",     "name": "receiver",     "type": "address"    }   ],   "name": "ReturnFund",   "type": "event"  },  {   "inputs": [    {     "internalType": "uint256",     "name": "auctionID",     "type": "uint256"    },    {     "internalType": "string",     "name": "_name",     "type": "string"    },    {     "internalType": "bool",     "name": "_type",     "type": "bool"    },    {     "internalType": "uint8",     "name": "st_range",     "type": "uint8"    },    {     "internalType": "uint8",     "name": "end_range",     "type": "uint8"    },    {     "internalType": "string",     "name": "_metaURI",     "type": "string"    },    {     "internalType": "address",     "name": "token_address",     "type": "address"    }   ],   "name": "applyTo",   "outputs": [],   "stateMutability": "nonpayable",   "type": "function"  },  {   "inputs": [    {     "internalType": "uint256",     "name": "projectID",     "type": "uint256"    },    {     "internalType": "uint8",     "name": "st_range",     "type": "uint8"    },    {     "internalType": "uint8",     "name": "end_range",     "type": "uint8"    },    {     "internalType": "uint256",     "name": "amount",     "type": "uint256"    },    {     "internalType": "address",     "name": "tokenAddress",     "type": "address"    }   ],   "name": "bid",   "outputs": [],   "stateMutability": "nonpayable",   "type": "function"  },  {   "inputs": [    {     "internalType": "string",     "name": "_owner",     "type": "string"    },    {     "internalType": "string",     "name": "_tokenAddress",     "type": "string"    },    {     "internalType": "uint256",     "name": "tokenAmount",     "type": "uint256"    },    {     "internalType": "bytes",     "name": "signature",     "type": "bytes"    }   ],   "name": "claimFund",   "outputs": [],   "stateMutability": "nonpayable",   "type": "function"  },  {   "inputs": [    {     "internalType": "uint256",     "name": "projectID",     "type": "uint256"    },    {     "internalType": "address",     "name": "receiver",     "type": "address"    }   ],   "name": "returnFund",   "outputs": [],   "stateMutability": "nonpayable",   "type": "function"  },  {   "inputs": [    {     "internalType": "address",     "name": "newOwner",     "type": "address"    }   ],   "name": "transferOwnership",   "outputs": [],   "stateMutability": "nonpayable",   "type": "function"  },  {   "inputs": [],   "stateMutability": "nonpayable",   "type": "constructor"  },  {   "inputs": [],   "name": "lastblockApply",   "outputs": [    {     "internalType": "uint256",     "name": "",     "type": "uint256"    }   ],   "stateMutability": "view",   "type": "function"  },  {   "inputs": [],   "name": "lastblockBid",   "outputs": [    {     "internalType": "uint256",     "name": "",     "type": "uint256"    }   ],   "stateMutability": "view",   "type": "function"  },  {   "inputs": [],   "name": "owner",   "outputs": [    {     "internalType": "address",     "name": "",     "type": "address"    }   ],   "stateMutability": "view",   "type": "function"  },  {   "inputs": [],   "name": "PLEDGE_AMOUNT",   "outputs": [    {     "internalType": "uint256",     "name": "",     "type": "uint256"    }   ],   "stateMutability": "view",   "type": "function"  } ]'
@@ -162,12 +165,26 @@ def main(contract_chain):
                     """)
 
 #loops for checking and sending datums to the mempool
+def process1():
+    for i in range(5):
+        th = Thread(target=main(contract_chain1), args=(i, ))
+        th.start()
+
+def process2():
+    for i in range(5):
+        th2 = Thread(target=main(contract_chain2), args=(i, ))
+        th2.start()
+
+
+
+#loops for checking and sending datums to the mempool
 def chainScan():
     while True:
-        main(contract_chain1)
-        main(contract_chain2)
+        p = Process(target=process1)
+        p2 = Process(target=process2)
+        p.start()
+        p2.start()
 
-chainScan()
 
 def init():
     return 0
