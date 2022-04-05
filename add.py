@@ -11,6 +11,8 @@ import json
 from threading import Thread
 from multiprocessing import Pool, Process
 import OldOwner
+import time, threading
+import time as timesleep
 
 #ETH network setting
 abi_chain1 = '[ { "anonymous": false, "inputs": [ { "indexed": false, "internalType": "uint256", "name": "auctionID", "type": "uint256" }, { "indexed": true, "internalType": "address", "name": "participant", "type": "address" }, { "indexed": false, "internalType": "bytes32", "name": "project_name", "type": "bytes32" }, { "indexed": false, "internalType": "bool", "name": "project_type", "type": "bool" }, { "indexed": false, "internalType": "uint256", "name": "st_range", "type": "uint256" }, { "indexed": false, "internalType": "uint256", "name": "end_range", "type": "uint256" }, { "indexed": false, "internalType": "bytes32", "name": "metaURI", "type": "bytes32" }, { "indexed": false, "internalType": "address", "name": "sc_address", "type": "address" }, { "indexed": false, "internalType": "bytes32", "name": "transLpHash", "type": "bytes32" } ], "name": "Apply", "type": "event" }, { "anonymous": false, "inputs": [ { "indexed": false, "internalType": "uint256", "name": "projectID", "type": "uint256" }, { "indexed": false, "internalType": "address", "name": "bidder", "type": "address" }, { "indexed": false, "internalType": "uint256", "name": "timestamp", "type": "uint256" }, { "indexed": false, "internalType": "address", "name": "tokenAddress", "type": "address" }, { "indexed": false, "internalType": "uint256", "name": "amount", "type": "uint256" }, { "indexed": false, "internalType": "uint8", "name": "st_range", "type": "uint8" }, { "indexed": false, "internalType": "uint8", "name": "end_range", "type": "uint8" } ], "name": "BID", "type": "event" }, { "anonymous": false, "inputs": [ { "indexed": false, "internalType": "uint256", "name": "projectID", "type": "uint256" }, { "indexed": false, "internalType": "address", "name": "receiver", "type": "address" } ], "name": "ClaimFund", "type": "event" }, { "inputs": [ { "internalType": "uint256", "name": "auctionID", "type": "uint256" }, { "internalType": "string", "name": "_name", "type": "string" }, { "internalType": "bool", "name": "_type", "type": "bool" }, { "internalType": "uint8", "name": "st_range", "type": "uint8" }, { "internalType": "uint8", "name": "end_range", "type": "uint8" }, { "internalType": "string", "name": "_metaURI", "type": "string" }, { "internalType": "address", "name": "token_address", "type": "address" }, { "internalType": "bytes32", "name": "trans_hash", "type": "bytes32" } ], "name": "applyTo", "outputs": [], "stateMutability": "nonpayable", "type": "function" }, { "inputs": [ { "internalType": "uint256", "name": "projectID", "type": "uint256" }, { "internalType": "uint8", "name": "st_range", "type": "uint8" }, { "internalType": "uint8", "name": "end_range", "type": "uint8" }, { "internalType": "uint256", "name": "amount", "type": "uint256" }, { "internalType": "address", "name": "tokenAddress", "type": "address" } ], "name": "bid", "outputs": [], "stateMutability": "nonpayable", "type": "function" }, { "inputs": [ { "internalType": "uint256", "name": "projectID", "type": "uint256" }, { "internalType": "address", "name": "receiver", "type": "address" } ], "name": "claimFund", "outputs": [], "stateMutability": "nonpayable", "type": "function" }, { "inputs": [ { "internalType": "address", "name": "newOwner", "type": "address" } ], "name": "transferOwnership", "outputs": [], "stateMutability": "nonpayable", "type": "function" }, { "inputs": [], "stateMutability": "nonpayable", "type": "constructor" }, { "inputs": [], "name": "lastblockApply", "outputs": [ { "internalType": "uint256", "name": "", "type": "uint256" } ], "stateMutability": "view", "type": "function" }, { "inputs": [], "name": "lastblockBid", "outputs": [ { "internalType": "uint256", "name": "", "type": "uint256" } ], "stateMutability": "view", "type": "function" }, { "inputs": [], "name": "owner", "outputs": [ { "internalType": "address", "name": "", "type": "address" } ], "stateMutability": "view", "type": "function" }, { "inputs": [], "name": "PLEDGE_AMOUNT", "outputs": [ { "internalType": "uint256", "name": "", "type": "uint256" } ], "stateMutability": "view", "type": "function" } ]'
@@ -48,27 +50,33 @@ contract_chain3 = w3_chain3.eth.contract(
 net = ChainNet.byName("subzero")
 chain = net.getChainByName("support")
 
-
-
-def notifyRound(chain, event, arg):
-    logItNotice("notifyRound")
-    logItNotice("chain: "+str(chain))
-    logItNotice("arg: "+str(arg))
-    send_to_second_net(chain, arg) 
+last_sended_to_mempool_eth = []
+last_sended_to_mempool_bsc = []
 
 def notifyMempool(op_code, group, key, value, arg):
+    print('notifiMEMPOOL111111111111111111111')
     logItNotice("notify mempool")
     logItNotice("op_code: "+op_code)
     logItNotice("group:" +group)
     logItNotice("key:" +key)
     logItNotice("value:" +str(value))
     logItNotice("arg:" +str(arg))
+    print('notifiMEMPOOL111111111111111111111')
 
+def notifyRound(chain, event, arg, aaa, bbb):
+    print('notifiROUND222222222222222')
+    logItNotice("notifyRound")
+    logItNotice("chain: "+str(chain))
+    logItNotice("arg: "+str(arg))
+    logIt.notice("aaaaaaaaaaa" +str(aaa))
+    logIt.notice("bbbbbbbbb" +str(bbb))
+    print('notifiROUND222222222222222')
+    send_to_second_net(chain, arg) 
 
 
 
 #args Blockchain ETH network  setting
-def main(contract_chain1):
+def net1(contract_chain1, w3_chain1):
     #list of received events
     list_events_eth = []
     if run1:
@@ -82,6 +90,7 @@ def main(contract_chain1):
             fromBlock=block_filter_bid).get_all_entries()
         print(bid_filter)
 
+        """
         #receiving events
         if (len(apply_filter) > 0):
             for apply in apply_filter:
@@ -123,6 +132,7 @@ def main(contract_chain1):
                 #byte conversion to send to mempool
                 json_apply = json.dumps(tx_dict_apply).encode('utf-8')
                 list_events_eth.append(json_apply)
+                """
 
         if (len(bid_filter) > 0):
             for bid in bid_filter:
@@ -148,6 +158,21 @@ def main(contract_chain1):
                 list_events_eth.append(json_bid)
 
         print(list_events_eth)
+        for i in list_events_eth:
+            for ii in last_sended_to_mempool_eth:
+                if i == ii:
+                    threading.Timer(1, net1, args=(contract_chain1, w3_chain1)).start()
+                    return
+
+        for i in list_events_eth:
+            last_sended_to_mempool_eth.append(i)
+        
+        if len(last_sended_to_mempool_eth) > 100:
+            for i in range(len(last_sended_to_mempool_eth) - 1):
+                last_sended_to_mempool_eth.pop(i)  
+
+
+
 
         #sending each event to mempool
         for i in list_events_eth:
@@ -161,10 +186,10 @@ def main(contract_chain1):
 
 
 
-#args Blockchain BSC network  setting
-def main(contract_chain2):
+#args Blockchain ETH network  setting
+def net2(contract_chain2, w3_chain2):
     #list of received events
-    list_events_eth = []
+    list_events_bsc = []
     if run1:
         #last block of events
         block_filter_app = contract_chain2.functions.lastblockApply().call()
@@ -176,6 +201,7 @@ def main(contract_chain2):
             fromBlock=block_filter_bid).get_all_entries()
         print(bid_filter)
 
+        """
         #receiving events
         if (len(apply_filter) > 0):
             for apply in apply_filter:
@@ -217,6 +243,7 @@ def main(contract_chain2):
                 #byte conversion to send to mempool
                 json_apply = json.dumps(tx_dict_apply).encode('utf-8')
                 list_events_eth.append(json_apply)
+                """
 
         if (len(bid_filter) > 0):
             for bid in bid_filter:
@@ -239,12 +266,27 @@ def main(contract_chain2):
                                "tokenAddress": tokenAddress}
 
                 json_bid = json.dumps(tx_dict_bid).encode('utf-8')
-                list_events_eth.append(json_bid)
+                list_events_bsc.append(json_bid)
 
-        print(list_events_eth)
+        print(list_events_bsc)
+        for i in list_events_bsc:
+            for ii in last_sended_to_mempool_eth:
+                if i == ii:
+                    threading.Timer(1, net2, args=(contract_chain2, w3_chain2)).start()
+                    return
+
+        for i in list_events_bsc:
+            last_sended_to_mempool_eth.append(i)
+        
+        if len(last_sended_to_mempool_eth) > 100:
+            for i in range(len(last_sended_to_mempool_bsc) - 1):
+                last_sended_to_mempool_eth.pop(i)  
+
+
+
 
         #sending each event to mempool
-        for i in list_events_eth:
+        for i in list_events_bsc:
             ChainNetSrvDatum.create(chain, i)
             print("ACCEPT ETH STATE")
             AppCliServer.cmdItemCreate("pyDatum", datumCMD, "Command for creation datum", """
@@ -252,7 +294,6 @@ def main(contract_chain2):
                         create <net name> <chain name> <date in datum>
                         load <path for file>
                         """)
-
 
 
 
@@ -304,32 +345,21 @@ def send_to_second_net(chain, arg):
 
 
 
-def process1():
-    for i in range(2):
-        th = Thread(target=main(contract_chain1),args=(i, ))
-        th.start()
-
-
-def process2():
-    for i in range(2):
-        th2 = Thread(target=main(contract_chain2),args=(i, ))
-        th2.start()
-
-
 #loops for checking and sending datums to the mempool
 def chainScan():
-    p = Process(target=process1)
-    p2 = Process(target=process2)
+    p = Process(target=lock_token(contracteth, w3eth))
+    p2 = Process(target=lock_token2(contractbsc, w3bsc))
     p.start()
     p2.start()
 
-
 def init():
-    logItNotice("Start plugin customDatum")
-    net = ChainNet.byName("subzero")
+    logIt.notice("Start plugin Auctions")
+    Mempool.proc('0xFF01E934EBDF311CC9DD82EE34DA24CC7065E87BF92591489559E58616A2C4FF', chainn) 
+    net = Net.byName("subzero")
     chain = net.getChainByName("zerochain")
-    ChainCsDagPoa.setPresign(chain, notifyRound, "data")
     chain.addMempoolNotify(notifyMempool, "data in arg")
+    net.addNotify(notifyRound, "data")
+    
     chainScan()
     return 0
 
