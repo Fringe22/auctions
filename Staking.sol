@@ -22,10 +22,9 @@ interface IERC20 {
 
 contract Staking{
     address[] owners = [0x5B38Da6a701c568545dCfcB03FcB875f56beddC4,0x49939aeD5D127C2d9a056CA1aB9aDe9F79fa8E81];
-    address[] tokens = [0xd8b934580fcE35a11B58C6D73aDeE468a2833fa8,0xd8b934580fcE35a11B58C6D73aDeE468a2833fa8];
+    address[] tokens = [0x68Ce8643Bc288849C26Be2a4D7f97C0cf03bb993];
     uint8 nextToVote;
     bool pause;
-    uint public startTime;
     uint time;
     uint endTime;
     uint32 txId;
@@ -56,6 +55,10 @@ contract Staking{
     );
 
     event unlocked(
+        address sender,
+        uint sumUnlock,
+        address tokenAddr,
+        uint filmed
 
     );
 
@@ -66,9 +69,9 @@ contract Staking{
     // consensus information
     mapping(address => uint8) acceptance;
     // information Participant
-    mapping(address => mapping(uint32 => mapping(address => Participant))) timeTokenLock;
+    mapping(address => mapping(uint32 => Participant)) timeTokenLock;
     
-    mapping(uint32 => Participant) public checkPart;
+    mapping(uint32 => Participant) checkPart;
 
 
 
@@ -97,9 +100,7 @@ contract Staking{
         _;
     }
 
-    constructor(){
-        startTime = block.timestamp;
-    }
+
 
     function tyest() public Owners {
         
@@ -123,6 +124,12 @@ contract Staking{
     }
 
 
+    function pauseLock(bool answer) external Owners returns(bool){
+        pause = answer;
+        return pause;
+    }
+
+
     //@dev calculate months in unixtime
     function timeStaking(uint _time,uint8 countMonths) internal returns (uint){
         require(countMonths >=3 , "Minimal month 3");
@@ -135,6 +142,7 @@ contract Staking{
     function stake(uint _sum,uint8 count,string memory addrCN,address _token) public tokenSucces(_token) returns(uint32) {
         require(_sum > 0);
         require(_token != address(0));
+        require(pause == false,"Staking paused");
         
 
         uint _timeUnlock = timeStaking(block.timestamp,count);
@@ -143,7 +151,7 @@ contract Staking{
         participant = Participant(block.timestamp,addrCN,_sum,_timeUnlock,_token);
 
         //identifying a participant by three keys (address, transaction ID, token address)
-        timeTokenLock[msg.sender][txId][_token] = participant;
+        timeTokenLock[msg.sender][txId] = participant;
 
         checkPart[txId] = participant;
 
@@ -159,10 +167,10 @@ contract Staking{
     }
 
     function claimFund(uint _sumUnlock,uint32 _txID,address _token) public {
-        require(block.timestamp >= timeTokenLock[msg.sender][_txID][_token].timeUnlock,
+        require(block.timestamp >= timeTokenLock[msg.sender][_txID].timeUnlock,
            "The time has not yet come" );
-        require(_sumUnlock <= stakeInfo[msg.sender][_token][status.accumulated]);
-        require(_sumUnlock > 0);
+        require(_sumUnlock <= stakeInfo[msg.sender][_token][status.accumulated],"not sum accomulated");
+        require(_sumUnlock > 0,"amount >0");
 
         stakeInfo[msg.sender][_token][status.accumulated] -= _sumUnlock;
 
@@ -170,33 +178,43 @@ contract Staking{
 
         IERC20(_token).transfer(msg.sender,_sumUnlock);
 
+        emit unlocked(msg.sender,_sumUnlock,_token,stakeInfo[msg.sender][_token][status.filmed]);
+
 
     }
 
-    function urgentReturn(address bidder,address _token,uint bidderSum) external Owners{
-        require(bidder != address(0) && _token != address(0));
+    function urgentReturn(address sender,address _token,uint bidderSum) external Owners{
+        require(sender != address(0) && _token != address(0));
         require(nextToVote >= 2);
 
-        if (stakeInfo[bidder][_token][status.accumulated] != 0){ 
-            require(stakeInfo[bidder][_token][status.accumulated] >= bidderSum);          
-            stakeInfo[bidder][_token][status.accumulated] -= bidderSum;
-            stakeInfo[bidder][_token][status.filmed] += bidderSum;
+        if (stakeInfo[sender][_token][status.accumulated] != 0){ 
+            require(stakeInfo[sender][_token][status.accumulated] >= bidderSum);          
+            stakeInfo[sender][_token][status.accumulated] -= bidderSum;
+            stakeInfo[sender][_token][status.filmed] += bidderSum;
+            emit unlocked(sender,bidderSum,_token,stakeInfo[sender][_token][status.filmed]);
         }
-        IERC20(_token).transfer(bidder,bidderSum);
         nextToVote = 0;
-    }
+        for (uint i = 0; i < owners.length; i++){
+            acceptance[owners[i]] = 0;
+        }
+        IERC20(_token).transfer(sender,bidderSum);
+    }    
 
-    function seeStaked(uint32 txID) view public returns(uint timeLock,string memory addrCN,uint sum,uint timeUnlock,address token){
-
+    function seeStaked (uint32 txID) view public returns(uint timeLock,string memory addrCN,uint sum,uint timeUnlock,address token){
         return (checkPart[txID].timeLock,checkPart[txID].addrCN,checkPart[txID].sum,
                 checkPart[txID].timeUnlock,checkPart[txID].token);
     }
 
     function addStakeAddrToken(address token) external Owners{
-        require(nextToVote >= 2,"Not consencus");
-        tokens.push(token); 
+        require(nextToVote >= 1,"Not consencus");
+        tokens.push(token);
         nextToVote = 0;
-    }
+        for (uint i = 0; i < owners.length; i++){
+            acceptance[owners[i]] = 0;
+        }
 
+
+        
+    }
 
 }
