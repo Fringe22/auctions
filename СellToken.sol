@@ -499,7 +499,7 @@ contract ERC20 is Context, IERC20, Ownable {
 
 contract CellFrame is ERC20{
     constructor(address node0,address node1,address node2) ERC20("CellFrame", "CELL") {
-        _mint(msg.sender, 33000000 * 10 ** decimals());
+        _mint(msg.sender, 33300000 * 10 ** decimals());
         nods[0]= node0;
         nods[1]= node1;
         nods[2]= node2;
