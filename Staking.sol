@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-pragma solidity ^0.8.14;
+pragma solidity ^0.8.15;
 
 //Interface for interacting with erc20
 
@@ -26,8 +26,8 @@ interface IERC20 {
 }
 
 contract Staking {
-    address[] owners = [0xBe87EF5F4faA1F22B33d16196AF277c6a098E658,0x49939aeD5D127C2d9a056CA1aB9aDe9F79fa8E81];
-    address[] tokens = [0x49dF46326D45166Ff50664b73Cf7FE4de787BD61,0x09757DabaC779e8420b40df0315962Bbc9833C73,0x05520f9B9b4DD42BCACD7436BEF718B7700BB2D0];
+    address[] owners = [0x4cB57ffC74460772C84e07B684cF59b730802810,0x2C87D8F4EBcd05bE72EFbbd2fc6C6A000C8af854,0x122a2121A99a0CFC7104CD5EeAbE7FFfEd7F4da1];
+    address[] tokens ;
     uint8 nextToVote;
     bool pause;
     uint time;
@@ -36,14 +36,14 @@ contract Staking {
     uint8 idNetwork;
     uint32 constant months = 2629743;
 
-    enum status {accumulated,filmed}
-
     struct Participant{
+        address sender;
         uint timeLock;
         string addrCN;
         uint sum;
         uint timeUnlock;
         address token;
+        bool staked;
     }
 
     event staked(
@@ -55,29 +55,27 @@ contract Staking {
         uint timeStaking,
         uint timeUnlock,
         uint32 txId,
-        uint accumulated,
-        uint8 percentage,
+        uint8 procentage,
         uint8 networkID
-
-
     );
 
     event unlocked(
         address sender,
         uint sumUnlock,
         address tokenAddr,
-        uint filmed
+        uint32 txID
 
     );
 
-    constructor(uint8 _idNetwork){
+    constructor(uint8 _idNetwork,address _pair){
         idNetwork = _idNetwork;
+        tokens[0] = _pair;
+        
     }
 
 
     Participant participant;
-    //information about how much he took off how much he staked
-    mapping(address => mapping(address => mapping(status => uint))) stakeInfo;
+  
     // consensus information
     mapping(address => uint8) acceptance;
     // information Participant
@@ -85,7 +83,7 @@ contract Staking {
     
     mapping(uint32 => Participant) checkPart;
 
-
+    
 
     modifier Owners() {
         bool confirmation;
@@ -158,50 +156,43 @@ contract Staking {
         uint _timeUnlock = timeStaking(block.timestamp,count);
 
         //creating a staking participant
-        participant = Participant(block.timestamp,addrCN,_sum,_timeUnlock,_token);
+        participant = Participant(msg.sender,block.timestamp,addrCN,_sum,_timeUnlock,_token,true);
 
         //identifying a participant by three keys (address, transaction ID, token address)
         timeTokenLock[msg.sender][txId] = participant;
 
         checkPart[txId] = participant;
-
-        //adding the accumulation amount
-        stakeInfo[msg.sender][_token][status.accumulated] += _sum;
-
-        IERC20(_token).transferFrom(msg.sender,address(this),_sum);
-        
+        IERC20(_token).transferFrom(msg.sender,address(this),_sum); 
         emit staked(msg.sender,_sum,count,_token,addrCN,block.timestamp,
-            _timeUnlock,txId,stakeInfo[msg.sender][_token][status.accumulated],procentage,idNetwork); 
+            _timeUnlock,txId,procentage,idNetwork); 
+        
         txId ++;
         return txId -1;
     }
 
     function claimFund(uint32 _txID,address _token) external {
-       // require(block.timestamp >= timeTokenLock[msg.sender][_txID].timeUnlock,
-        //   "The time has not yet come" );
+        require(block.timestamp >= timeTokenLock[msg.sender][_txID].timeUnlock,
+           "The time has not yet come" );
+        require(timeTokenLock[msg.sender][_txID].staked,"The steak was taken");
+        require(msg.sender == timeTokenLock[msg.sender][_txID].sender,"You are not a staker");
         require(timeTokenLock[msg.sender][_txID].timeLock != 0);
-        require(stakeInfo[msg.sender][_token][status.accumulated] >=timeTokenLock[msg.sender][_txID].sum);
         
-        stakeInfo[msg.sender][_token][status.accumulated] -= timeTokenLock[msg.sender][_txID].sum;
-
-        stakeInfo[msg.sender][_token][status.filmed] += timeTokenLock[msg.sender][_txID].sum;
-
         IERC20(_token).transfer(msg.sender,timeTokenLock[msg.sender][_txID].sum);
-
-        emit unlocked(msg.sender,timeTokenLock[msg.sender][_txID].sum,_token,stakeInfo[msg.sender][_token][status.filmed]);
+        timeTokenLock[msg.sender][_txID].staked = false;
+        emit unlocked(msg.sender,timeTokenLock[msg.sender][_txID].sum,_token,_txID);
 
 
     }
 
    
 
-    function seeStaked (uint32 txID) view public returns(uint timeLock,string memory addrCN,uint sum,uint timeUnlock,address token){
+    function seeStaked (uint32 txID) view public returns(uint timeLock,string memory addrCN,uint sum,uint timeUnlock,address token,bool _staked){
         return (checkPart[txID].timeLock,checkPart[txID].addrCN,checkPart[txID].sum,
-                checkPart[txID].timeUnlock,checkPart[txID].token);
+                checkPart[txID].timeUnlock,checkPart[txID].token,checkPart[txID].staked);
     }
 
     function addStakeAddrToken(address token) external Owners{
-        require(nextToVote >= 1,"Not consencus");
+        require(nextToVote >= 2,"Not consensus");
         tokens.push(token);
         nextToVote = 0;
         for (uint i = 0; i < owners.length; i++){
