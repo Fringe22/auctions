@@ -63,7 +63,7 @@ contract Migrate {
     address WETH = IUniswapV2Router01(RouterV1).WETH();
     address constant CELL = 0x4bFc6Aa1fef0A1656fe88d5bc112D3331c8959F5; // addr new cell token
     address constant newLp = 0xFa6f2BD27666B4Ed8f2D20973904Fd3A0bA4a052;
-    address[] owners = [0x49939aeD5D127C2d9a056CA1aB9aDe9F79fa8E81,0xdC498209DeeCb868ACe2D47e137AfA52D6E1256e,0xA3656dc1EC5eF6779ba920B6d20157f4A169A30B];
+    address[] owners = [0x49939aeD5D127C2d9a056CA1aB9aDe9F79fa8E81,0xdC498209DeeCb868ACe2D47e137AfA52D6E1256e,0xA3656dc1EC5eF6779ba920B6d20157f4A169A30B,0x603C3524C018F22fC7EdB1e8a64219659C4b1794,0x7F385879d165448046d3967121f7c56AE9794252];
 
     struct pairParams{
         address tokenAddr;
@@ -239,7 +239,9 @@ contract Staking is Migrate{
         checkPart[txId] = participant;
         if(getPair(pairName) == Lp){    
             ( , , timeTokenLock[msg.sender][txId].sum) = migrate(_sum);
-        }       
+        }else{
+            IERC20(getPair(pairName)).transferFrom(msg.sender,address(this),_sum);
+        }     
         emit staked(msg.sender,_sum,count,addrCN,getPair(pairName),block.timestamp,
             _timeUnlock,txId,procentage,idNetwork); 
         
