@@ -22,10 +22,14 @@ contract ERC20 is Context, IERC20, Ownable {
   string private _name;
   string private _symbol;
   uint8 private _decimals;
+  uint8 nextToVote;
 
   uint256 private _maxPriceImpPerc = 2;
   uint256 public marketingFee = 5;
   mapping(address => bool) private _isExcludedFromFee;
+  mapping(address => uint8) acceptance;
+
+  address[] owners = [,,];
 
   bool private _inSwapAndLiquify = false;
 
@@ -33,20 +37,39 @@ contract ERC20 is Context, IERC20, Ownable {
   address public uniswapV2Pair;
 
   address payable public marketingAddress =
-    payable(0xBe87EF5F4faA1F22B33d16196AF277c6a098E658);
+    payable(0x49939aeD5D127C2d9a056CA1aB9aDe9F79fa8E81);
 
   // PancakeSwap: 0x10ED43C718714eb63d5aA57B78B54704E256024E
   // Uniswap V2: 0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D
   address private _uniswapRouterAddress =
-    0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D;
+    0x10ED43C718714eb63d5aA57B78B54704E256024E;
 
   event SwapTokensForETH(uint256 amountIn, address[] path);
+
+
+    
+
+    
+
+
 
   modifier lockTheSwap() {
     _inSwapAndLiquify = true;
     _;
     _inSwapAndLiquify = false;
   }
+
+  modifier onlyOwners() {
+        bool confirmation;
+        for (uint8 i = 0; i < owners.length; i++){
+            if(owners[i] == msg.sender){
+                confirmation = true;
+                break;
+            }
+        }
+        require(confirmation ,"This user is not in the owners list");
+        _;
+    }
 
   /**
    * @dev Sets the values for {name} and {symbol}, initializes {decimals} with
@@ -71,13 +94,15 @@ contract ERC20 is Context, IERC20, Ownable {
     );
 
     uniswapV2Router = _uniswapV2Router;
-
+  
     _isExcludedFromFee[owner()] = true;
     _isExcludedFromFee[address(this)] = true;
   }
 
-  function setMarketingAddress(address _addy) external onlyOwner {
+  function setMarketingAddress(address _addy) external onlyOwners {
+    require(nextToVote >=2,"Consensus not reached for deletion");
     marketingAddress = payable(_addy);
+    nextToVote = 0;
   }
 
   function setMaxPriceImpPerc(uint256 rate) external onlyOwner {
@@ -85,9 +110,12 @@ contract ERC20 is Context, IERC20, Ownable {
     _maxPriceImpPerc = rate;
   }
 
-  function setMarketingFee(uint256 percentage) external onlyOwner {
+
+  function setMarketingFee(uint256 percentage) external onlyOwners {
     require(percentage <= 100, 'Rate should be less than or equal to 100%');
+    require(nextToVote >=2,"Consensus not reached for deletion");
     marketingFee = percentage;
+    nextToVote = 0;
   }
 
   function excludeFromFee(address account) external onlyOwner {
@@ -106,6 +134,20 @@ contract ERC20 is Context, IERC20, Ownable {
   function emergencyWithdraw() external onlyOwner {
     payable(owner()).send(address(this).balance);
   }
+  function agree(uint8 _answer) public onlyOwners returns(uint8){
+    require(_answer <= 1,"Enter 0 or false 1 or yes");
+    require(acceptance[msg.sender] == 0,"You voted");
+    require(nextToVote < 3,"Consensus already reached");
+
+    if(_answer == 1){
+      nextToVote ++;
+      acceptance[msg.sender] = nextToVote; 
+    }
+    else{
+      nextToVote = 0;
+    }
+    return nextToVote;
+    }
 
   /**
    * @dev Returns the name of the token.
@@ -387,7 +429,7 @@ contract ERC20 is Context, IERC20, Ownable {
 
   function _sendETHToMarketing(uint256 _amount) private {
     // Ignore the boolean return value. If it gets stuck, then retrieve via `emergencyWithdraw`.
-    marketingAddress.call{ value: _amount }('');
+    marketingAddress.send(_amount);
   }
 
   /** @dev Creates `amount` tokens and assigns them to `account`, increasing
@@ -498,76 +540,103 @@ contract ERC20 is Context, IERC20, Ownable {
 
 
 contract CellFrame is ERC20{
-    constructor(address node0,address node1,address node2) ERC20("CellFrame", "CELL") {
+    constructor() ERC20("Cellframe", "CELL") {
         _mint(msg.sender, 33300000 * 10 ** decimals());
-        nods[0]= node0;
-        nods[1]= node1;
-        nods[2]= node2;
-
+       
+        
     }
 
-    address[3] nods;
+    
 
     uint timeChangeMaxAmount;
     uint maxMint;
     uint nextMint;
-    uint8 nextToVote;
-
-    mapping(address => uint8) acceptance;
-
-    modifier onlyNods() {
-        bool confirmation;
-        for (uint8 i = 0; i < nods.length; i++){
-            if(nods[i] == msg.sender){
-                confirmation = true;
-                break;
-            }
-        }
-        require(confirmation ,"This node is not in the list");
-        _;
-    }
-
-    function agree(uint8 _answer) public onlyNods returns(uint8){
-        require(_answer <= 1,"Enter 0 or false 1 or yes");
-        require(acceptance[msg.sender] == 0,"You voted");
-        require(nextToVote < 3,"Consensus already reached");
-
-        if(_answer == 1){
-            nextToVote ++;
-            acceptance[msg.sender] = nextToVote; 
-            }
-        else{
-            nextToVote = 0;
-        }
-        return nextToVote;
-    }
     
 
-    function maxAmount(uint _amount) public onlyOwner{
+    
+
+    function maxAmount(uint _amount) public onlyOwners{
         require(_amount <= 100000 * 10 ** decimals(),"Too much amount");
         require(block.timestamp >= timeChangeMaxAmount,"Not enough time has passed");
+        require(nextToVote >= 2,"Consensus not reached for deletion");
         
         maxMint = _amount;
         timeChangeMaxAmount = block.timestamp + 365 days;
+
+        for (uint i = 0; i < owners.length; i++){
+            acceptance[owners[i]] = 0;
+        }
+        nextToVote = 0;
+        
     }
     
     
 
-    function mint(address to, uint256 amount) public  onlyNods {
-        require(nextToVote >= 2,"Reach Consensus");
+    function mint(address to, uint256 amount) public  onlyOwners {
+        require(nextToVote >= 2,"Consensus not reached for deletion");
         require(block.timestamp >= nextMint,"You can make a mint once every 30 days");
         require(amount <= maxMint,"Too much to issue");
         
         _mint(to, amount);
         nextMint = block.timestamp + 30 days;
 
-        for (uint i = 0; i < nods.length; i++){
-            acceptance[nods[i]] = 0;
+        for (uint i = 0; i < owners.length; i++){
+            acceptance[owners[i]] = 0;
         }
         nextToVote = 0;
     }
 
+    function delowner (uint index) external onlyOwners returns(address[]memory) {
+        require(nextToVote >= 2,"Consensus not reached for deletion");
+        require(index <= owners.length,"Node index cannot be higher than their number"); // index must be less than or equal to array length
+        require(owners.length > 2,"minimal 2 owners");
+        for (uint i = index; i < owners.length-1; i++){
+            owners[i] = owners[i+1];
+        }
 
+        delete owners[owners.length-1];
+        owners.pop();
+        
+        for (uint i = 0; i < owners.length; i++){
+            acceptance[owners[i]] = 0;
+        }
+        nextToVote = 0;
+        
+        return owners;
+    }
+
+    function addOwner(address newOwner) external onlyOwners{
+        require(newOwner != address(0),"Address must not be null");
+        require(nextToVote >= 2,"Consensus not reached");
+        owners.push(newOwner);
+
+        //after adding, the consensus counter is reset to zero
+        for (uint i = 0; i < owners.length; i++){
+            acceptance[owners[i]] = 0;
+        }
+        nextToVote = 0;
+        
+
+    }
+
+    function resetConsensus() external onlyOwners{
+      require(nextToVote > 0 ,"Consensus does not require cleaning");
+      
+      for (uint i = 0; i < owners.length; i++){
+            acceptance[owners[i]] = 0;
+        }
+      nextToVote = 0;
+    }
+
+    function seeOwners() public view returns(address[]memory){
+      return owners;
+    }
+
+    function removeControl() external onlyOwner{
+      delete owners;
+      nextToVote = 0;
+      marketingFee = 0;
+    }
     ////////////////        ////////////////       //                   //
     //                      //                     //                   //
     //                      //                     //                   //
