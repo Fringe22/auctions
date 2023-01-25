@@ -2,32 +2,36 @@
 pragma solidity ^0.8.0;
 
 import '@openzeppelin/contracts/token/ERC721/extensions/ERC721Enumerable.sol';
-import '@openzeppelin/contracts/access/Ownable.sol';
 
-abstract contract PrimaryInterface {
-  function isPrimary() external virtual view returns (bool);
-}
 
-contract CellSlots is ERC721Enumerable, Ownable {
+contract CellSlots is ERC721Enumerable {
 
   using Strings for uint256;
 
   string _baseTokenURI;
+  address  totalAuction;
+  address owner;
   mapping (uint256 => uint256) rankOfToken;
 
-  modifier onlyPrimary() {
-    PrimaryInterface _pr = PrimaryInterface(msg.sender);
-    require(_pr.isPrimary() == true, "Only Primary type contract can do this");
+
+
+  constructor()
+    ERC721("Cellframe Network ChainSlot NFT", "CellSlot")  {
+    owner = msg.sender;
+    setBaseURI("https://ipfs.io/ipfs/QmUWKwTWyxnWqvHaoWBuNNAzkVBpUBr8DseCLceq4oPf6U/");
+  }
+
+    modifier onlyPrimary() {
+    require(msg.sender == totalAuction, "Only Pr imary type contract can do this");
     _;
   }
 
-  constructor() 
-    ERC721("Cellframe Network ChainSlot NFT", "CellSlot")  {
-    setBaseURI("https://ipfs.io/ipfs/QmUWKwTWyxnWqvHaoWBuNNAzkVBpUBr8DseCLceq4oPf6U/");
-
+  modifier onlyOwner() {
+    require(msg.sender == owner);
+    _;
   }
 
-  function mint(address slotOwner, uint256 rank) external payable onlyPrimary {
+  function mint(address slotOwner, uint256 rank) external  onlyPrimary {
 
     require(slotOwner != address(0), "Owner address could not be null.");
     // checks if the given slot NFT exists.
@@ -36,10 +40,14 @@ contract CellSlots is ERC721Enumerable, Ownable {
     rankOfToken[tokenId] = rank;
   }
 
-  function burn(uint256 tokenId) external payable onlyPrimary {
+  function burn(uint256 tokenId) external  onlyOwner {
     require(_exists(tokenId) == true, "Slot NFT does not exist");
     _burn(tokenId);
     delete rankOfToken[tokenId];
+  }
+
+  function setAddressPrimary(address _primary) external onlyOwner{
+    totalAuction = _primary;
   }
 
   function _baseURI() internal view virtual override returns (string memory) {
