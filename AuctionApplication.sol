@@ -19,18 +19,18 @@ interface ERC20TokenInterface {
 
 /**
  * @title AuctionApplication
- * @dev This is a primary contract for cellchain slot candle auction.
+ * @dev This is a primary contract for cellchain slot candle auction. 
         Participants deploy their own participant contract through this contract.
         This starts and finishes auction, and selects the winner participant and mint slot NFT for it.
  */
 contract ApplicationPrimary {
-
+    
     event Apply(
         uint256 auctionID,
         address indexed participant,
-        bytes32  project_name,
+        string  project_name,
         bool project_type,
-        bytes32 metaURI,
+        string metaURI,
         address sc_address
     );
 
@@ -52,6 +52,8 @@ contract ApplicationPrimary {
 
     mapping(address => mapping(address => uint)) paidBid;
     mapping(address => bool) paidApplication;
+
+    uint256 _endTimeVote;
     /**
      * @dev Throws if called by any account other than the owner.
      */
@@ -82,7 +84,13 @@ contract ApplicationPrimary {
         string memory _metaURI,
         address token_address
     ) external {
-      paidApplication[msg.sender] = true;
+        require(
+            block.timestamp <= _endTimeVote,
+            "End time must be bigger than start time"
+        );
+        
+        paidApplication[msg.sender] = true;
+      
         ERC20TokenInterface(CELL).transferFrom(
             msg.sender,
             address(this),
@@ -92,9 +100,9 @@ contract ApplicationPrimary {
         emit Apply(
             auctionID,
             msg.sender,
-            bytes32(bytes(_name)),
+            _name,
             _typeProject,
-            bytes32(bytes(_metaURI)),
+            _metaURI,
             token_address
         );
     }
@@ -116,13 +124,11 @@ contract ApplicationPrimary {
      //голосовать только селами или лп селами
     function bid(
         uint256 projectID,
-        uint8 st_range,
-        uint8 end_range,
         uint256 amount,
         address tokenAddress
     ) external {
         require(
-            st_range <= end_range,
+            block.timestamp <= _endTimeVote,
             "End time must be bigger than start time"
         );
         require(amount > 0, "You should vote at least more than 0");
@@ -138,7 +144,7 @@ contract ApplicationPrimary {
             address(this),
             amount * (10 ** bidToken.decimals())
         );
-
+        
 
         emit BID(
             projectID,
@@ -153,6 +159,10 @@ contract ApplicationPrimary {
       require(paidBid[msg.sender][tokenAddress] >= tokenAmount);
       paidBid[msg.sender][tokenAddress]-= tokenAmount;
       ERC20TokenInterface(tokenAddress).transfer(msg.sender, tokenAmount * 10**ERC20TokenInterface(tokenAddress).decimals());
+    }
+
+    function endTimeVote(uint256 time) public onlyOwner{
+        _endTimeVote = time;
     }
 
 

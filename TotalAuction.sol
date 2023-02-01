@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.0;
 
-import "./CellSlots.sol";
+
 import "./VRFv2DirectFundingConsumer.sol";
+import "@openzeppelin/contracts/access/Ownable.sol";
 
 interface ISlot{
     function mint(address slotOwner, uint256 rank) external;
@@ -22,9 +23,11 @@ contract TotalAuction is VRFv2DirectFundingConsumer {
     uint256 public finalTimestamp;
 
     uint8 public auctionState;
+    address public slotContract;
 
-    address _slotContract;
     uint256 private reqId;
+
+    
 
     struct BID {
         uint256 auctionID;
@@ -44,6 +47,8 @@ contract TotalAuction is VRFv2DirectFundingConsumer {
         uint8 chainID;
     }
 
+   
+
     TokenFund[] public lockingFunds;
     TokenFund[] public claimFunds;
 
@@ -57,12 +62,18 @@ contract TotalAuction is VRFv2DirectFundingConsumer {
     BID[] public bids;
     uint256 public totalBids;
 
-    constructor()  {
+    function addSlotContract(address _slot) public onlyOwner{
+        slotContract = _slot;
+    }
+
+
+    constructor(address _slot)  {
     startTimestamp = block.timestamp;
     midTimestamp = startTimestamp + 100;
-  }
+    addSlotContract(_slot);
+    }
 
-    ISlot public Slot = ISlot(0x2411c2c0487f851eFd1b497A042AE0Ca060aA03b);
+    
 
     /**
      * @notice starts candle auction for particular contract. only owner can do this.
@@ -83,7 +94,7 @@ contract TotalAuction is VRFv2DirectFundingConsumer {
         endTimestamp = block.timestamp + 500;
         auctionState = 2;
         reqId = requestRandomWords();
-
+    
     }
 
     function addBid(
@@ -116,7 +127,7 @@ contract TotalAuction is VRFv2DirectFundingConsumer {
         (,,uint256[] memory randomW) = getRequestStatus(reqId);
         finalTimestamp = midTimestamp + (randomW[0] % (endTimestamp - midTimestamp));
         finalizeAuction();
-
+        
     }
 
     /**
@@ -132,7 +143,7 @@ contract TotalAuction is VRFv2DirectFundingConsumer {
             if (scores[bid.projectID] > maxScore) {
                 maxScore = scores[bid.projectID];
                 winnerProjectID = bid.projectID;
-                Slot.mint(bid.owner,bid.score);
+                ISlot(slotContract).mint(bid.owner,bid.score);
             }
         }
         for (i = 0; i < totalBids; i++) {
@@ -167,8 +178,9 @@ contract TotalAuction is VRFv2DirectFundingConsumer {
     }
 
     function burnSlot(uint slotId) public onlyOwner{
-        Slot.burn(slotId);
+        ISlot(slotContract).burn(slotId);
     }
+
 
     function getClaimFunds() public view returns (TokenFund[] memory) {
         return claimFunds;
