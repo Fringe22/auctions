@@ -10,10 +10,10 @@ class contractOptons:
     w3_options.middleware_onion.inject(geth_poa_middleware, layer=0)
     address_owner = w3_options.eth.account.privateKeyToAccount(PRIVATE_KEY_OWNER).address
 
-    ApplicationAddress = '0x119a17728B701BCbdFf7b7C9c1420D570443b9f9'
+    ApplicationAddress = '0xa5B4146383D6b5e23E51A0736d7a92BC7c837A31'
     Application = w3_options.eth.contract(address=ApplicationAddress, abi=abiApplication)
 
-    TotalAuctionAddress = '0x4210f0054F56118dde70bd267c86a0Ab64c8B9fF'
+    TotalAuctionAddress = '0x7cCad800B2C983E63FD455DFf087d6FB1b73Bd43'
     TotalAuction = w3_options.eth.contract(address=TotalAuctionAddress, abi=abiTotalAuction)
 
 
