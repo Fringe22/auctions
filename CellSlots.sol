@@ -2,20 +2,22 @@
 pragma solidity ^0.8.0;
 
 import '@openzeppelin/contracts/token/ERC721/extensions/ERC721Enumerable.sol';
-import "@openzeppelin/contracts/access/Ownable.sol";
 
-contract CellSlots is ERC721Enumerable,Ownable {
+
+contract CellSlots is ERC721Enumerable {
 
   using Strings for uint256;
 
   string _baseTokenURI;
   address  totalAuction;
+  address owner;
   mapping (uint256 => uint256) rankOfToken;
 
 
 
-  constructor() 
+  constructor()
     ERC721("Cellframe Network ChainSlot NFT", "CellSlot")  {
+    owner = msg.sender;
     setBaseURI("https://ipfs.io/ipfs/QmUWKwTWyxnWqvHaoWBuNNAzkVBpUBr8DseCLceq4oPf6U/");
   }
 
@@ -24,6 +26,10 @@ contract CellSlots is ERC721Enumerable,Ownable {
     _;
   }
 
+  modifier onlyOwner() {
+    require(msg.sender == owner);
+    _;
+  }
 
   function mint(address slotOwner, uint256 rank) external  onlyPrimary {
 
@@ -40,8 +46,8 @@ contract CellSlots is ERC721Enumerable,Ownable {
     delete rankOfToken[tokenId];
   }
 
-  function setAddressPrimary(address _totalAuction) external onlyOwner{
-    totalAuction = _totalAuction;
+  function setAddressPrimary(address _primary) external onlyOwner{
+    totalAuction = _primary;
   }
 
   function _baseURI() internal view virtual override returns (string memory) {

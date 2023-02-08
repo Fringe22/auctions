@@ -27,7 +27,7 @@ contract TotalAuction is VRFv2DirectFundingConsumer {
 
     uint256 private reqId;
 
-    
+
 
     struct BID {
         uint256 auctionID;
@@ -47,7 +47,7 @@ contract TotalAuction is VRFv2DirectFundingConsumer {
         uint8 chainID;
     }
 
-   
+
 
     TokenFund[] public lockingFunds;
     TokenFund[] public claimFunds;
@@ -73,7 +73,7 @@ contract TotalAuction is VRFv2DirectFundingConsumer {
     addSlotContract(_slot);
     }
 
-    
+
 
     /**
      * @notice starts candle auction for particular contract. only owner can do this.
@@ -94,7 +94,7 @@ contract TotalAuction is VRFv2DirectFundingConsumer {
         endTimestamp = block.timestamp + 500;
         auctionState = 2;
         reqId = requestRandomWords();
-    
+
     }
 
     function addBid(
@@ -127,7 +127,7 @@ contract TotalAuction is VRFv2DirectFundingConsumer {
         (,,uint256[] memory randomW) = getRequestStatus(reqId);
         finalTimestamp = midTimestamp + (randomW[0] % (endTimestamp - midTimestamp));
         finalizeAuction();
-        
+
     }
 
     /**

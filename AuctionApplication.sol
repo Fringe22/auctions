@@ -19,12 +19,12 @@ interface ERC20TokenInterface {
 
 /**
  * @title AuctionApplication
- * @dev This is a primary contract for cellchain slot candle auction. 
+ * @dev This is a primary contract for cellchain slot candle auction.
         Participants deploy their own participant contract through this contract.
         This starts and finishes auction, and selects the winner participant and mint slot NFT for it.
  */
 contract ApplicationPrimary {
-    
+
     event Apply(
         uint256 auctionID,
         address indexed participant,
@@ -88,9 +88,9 @@ contract ApplicationPrimary {
             block.timestamp <= _endTimeVote,
             "End time must be bigger than start time"
         );
-        
+
         paidApplication[msg.sender] = true;
-      
+
         ERC20TokenInterface(CELL).transferFrom(
             msg.sender,
             address(this),
@@ -144,7 +144,7 @@ contract ApplicationPrimary {
             address(this),
             amount * (10 ** bidToken.decimals())
         );
-        
+
 
         emit BID(
             projectID,
