@@ -31,7 +31,9 @@ contract ApplicationPrimary {
         string  project_name,
         bool project_type,
         string metaURI,
-        address sc_address
+        uint slotRental,
+        address sc_address,
+        uint amountTokenProject
     );
 
     event ReturnFund(uint256 projectID, address receiver);
@@ -40,34 +42,59 @@ contract ApplicationPrimary {
         uint256 projectID,
         address bidder,
         uint256 timestamp,
+        uint256 timeTokenUnlock,
         address tokenAddress,
         uint256 amount
     );
 
+    struct Project{
+        uint256 auctionID;
+        address participant;
+        string  project_name;
+        bool project_type;
+        string metaURI;
+        uint256 slotRental;
+        address projectToken;
+        uint256 amountTokenProject;
+    }
+
+
     uint256 public constant PLEDGE_AMOUNT = 1000 * (10**18);
+    uint projectID;
     address public owner;
     address admin;
     address constant LP = 0x15B3477Cf98346f9184320281A8a70ebCA42Deb3;
     address constant CELL = 0xCc1921AbFAFE6809FD1590Bf38e7Dc37E6B83f8b;
 
+    mapping(uint => Project) public projectApply;
+
+
+    mapping(address => mapping(address => uint)) ownerProject;
     mapping(address => mapping(address => uint)) paidBid;
     mapping(address => bool) paidApplication;
 
-    uint256 _endTimeVote;
+
     /**
      * @dev Throws if called by any account other than the owner.
      */
+    modifier onlyManagment() {
+        require(
+            msg.sender == owner ||
+            msg.sender == admin,
+            "You are not in management"
+
+            );
+        _;
+    }
+
     modifier onlyOwner() {
-        require(msg.sender == owner);
-        _;
-    }
-
-    modifier onlyAdmin() {
-        require(msg.sender == admin);
+        require(msg.sender == owner,"You are not in owner");
         _;
     }
 
 
+
+    Project project;
 
     constructor(address _admin) {
         owner = msg.sender;
@@ -80,22 +107,49 @@ contract ApplicationPrimary {
     function applyTo(
         uint256 auctionID,
         string memory _name,
-        bool _typeProject,
+        /// тут должен быть переод на который он хочет получить слот
+        uint256 _countSlotRental,
+        bool _typeProject,// если проект не краудлаун тогда за него голосавать может только владелец проекта
         string memory _metaURI,
-        address token_address
+        address tokenAddressProject,
+        uint amountTokenProject
     ) external {
         require(
-            block.timestamp <= _endTimeVote,
-            "End time must be bigger than start time"
+            _countSlotRental % 3 == 0 && _countSlotRental <= 24,
+            "Slot rental minimal 3 months"
         );
 
+        project = Project(
+            auctionID,
+            msg.sender,
+            _name,
+            _typeProject,
+            _metaURI,
+            _countSlotRental,
+            tokenAddressProject,
+            amountTokenProject
+            );
+
+        projectApply[projectID] = project;
+
+        projectID ++;
         paidApplication[msg.sender] = true;
 
-        ERC20TokenInterface(CELL).transferFrom(
+        ERC20TokenInterface(CELL).transferFrom( //После того как его добавили средства должны вернуться
             msg.sender,
             address(this),
             PLEDGE_AMOUNT
         );
+
+        if (tokenAddressProject != address(0)) {
+
+            ERC20TokenInterface(tokenAddressProject).transferFrom(
+                msg.sender,
+                address(this),
+                amountTokenProject
+            );
+            ownerProject[msg.sender][tokenAddressProject] += amountTokenProject;
+        }
 
         emit Apply(
             auctionID,
@@ -103,7 +157,9 @@ contract ApplicationPrimary {
             _name,
             _typeProject,
             _metaURI,
-            token_address
+            _countSlotRental,
+            tokenAddressProject,
+            amountTokenProject
         );
     }
 
@@ -111,11 +167,30 @@ contract ApplicationPrimary {
    * @notice Owner can approve or decline the applications. Approved applications can participate in the auction.
       The pledge will return back to applicant.
    */
-    function returnFund(uint256 projectID, address receiver) external onlyOwner {
-      require(paidApplication[receiver]);
-      paidApplication[receiver]= false;
-      ERC20TokenInterface(CELL).transfer(receiver, PLEDGE_AMOUNT);
-      emit ReturnFund(projectID, receiver);
+    function returnFund(
+        uint256 _projectID,
+        address receiver,
+        address _tokenProject
+        )external onlyManagment {
+
+        require(
+            paidApplication[receiver],
+            "Receiver not paid"
+            );
+
+        paidApplication[receiver]= false;
+        ERC20TokenInterface(CELL).transfer(receiver, PLEDGE_AMOUNT);
+
+        if(_tokenProject != address(0)){
+            uint balanceToken = projectApply[_projectID].amountTokenProject;
+
+            ERC20TokenInterface(_tokenProject).transfer(
+                receiver,
+                balanceToken
+                );
+        }
+        delete projectApply[_projectID];
+        emit ReturnFund(_projectID, receiver);
     }
 
     /**
@@ -123,47 +198,89 @@ contract ApplicationPrimary {
      */
      //голосовать только селами или лп селами
     function bid(
-        uint256 projectID,
+        uint256 _projectID,
         uint256 amount,
+        uint8 countMonths,
         address tokenAddress
     ) external {
-        require(
-            block.timestamp <= _endTimeVote,
-            "End time must be bigger than start time"
-        );
+
         require(amount > 0, "You should vote at least more than 0");
         require(
             tokenAddress == CELL || tokenAddress == LP,
             "error token"
         );
 //@notice Vote funds to the project. if it is a private project, only the manager can vote to it.
+
+        bool typeProject = projectApply[_projectID].project_type;
+
+        if (typeProject){
+            require(
+                msg.sender == projectApply[_projectID].participant,
+                "if it is a private project, only the manager"
+                );
+        }
+
         paidBid[msg.sender][tokenAddress] += amount;
         ERC20TokenInterface bidToken = ERC20TokenInterface(tokenAddress);
+
         bidToken.transferFrom(
             msg.sender,
             address(this),
-            amount * (10 ** bidToken.decimals())
+            amount
         );
 
+        uint timeUnlock = time(block.timestamp,countMonths);
 
         emit BID(
-            projectID,
+            _projectID,
             msg.sender,
             block.timestamp,
+            timeUnlock,
             tokenAddress,
             amount
         );
     }
 
-    function claimFundsBid(uint tokenAmount,address tokenAddress) external onlyOwner {
-      require(paidBid[msg.sender][tokenAddress] >= tokenAmount);
-      paidBid[msg.sender][tokenAddress]-= tokenAmount;
-      ERC20TokenInterface(tokenAddress).transfer(msg.sender, tokenAmount * 10**ERC20TokenInterface(tokenAddress).decimals());
+    function claimFundsBid(
+        uint tokenAmount,
+        address tokenAddress
+        ) external onlyManagment  {
+
+        require(
+            paidBid[msg.sender][tokenAddress] >= tokenAmount,
+            "Paid bid < tokenAmount"
+            );
+
+        paidBid[msg.sender][tokenAddress]-= tokenAmount;
+
+        ERC20TokenInterface(tokenAddress).transfer(
+            msg.sender,
+            tokenAmount
+            );
     }
 
-    function endTimeVote(uint256 time) public onlyOwner{
-        _endTimeVote = time;
+    function receivingProjectTokens(
+        address receiver,
+        uint amount,
+        uint _projectId
+        ) external onlyManagment {
+
+        address _tokenProject = projectApply[_projectId].projectToken;
+        ERC20TokenInterface(_tokenProject).transfer(receiver,amount);
+
     }
 
+    function time(uint _time,uint8 countMonths) internal pure returns (uint){
+        require(
+            countMonths % 3 == 0 && countMonths <= 24,
+            "Number of months must be a multiple of 3"
+            );
+        return _time + (4 weeks * countMonths);
+    }
+
+
+    function setAdmin(address _newAdmin) external onlyOwner{
+        admin = _newAdmin;
+    }
 
 }
