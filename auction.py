@@ -1,29 +1,13 @@
 from DAP.Core import logIt
-from CellFrame.Network import Net, ServiceOrder
 from CellFrame.Common import Datum
 from CellFrame.Chain import Mempool
+from  settings import CONTRACT_PROVIDERS,PRIVATE_KEY_OWNER
 
-from web3 import Web3, HTTPProvider
-from web3.middleware import geth_poa_middleware
-from multiprocessing import Process
-from abi import abiTotalAuction,abiApplication,PRIVATE_KEY_OWNER,Main_chain,Zero_chain
+from apscheduler.schedulers.background import BlockingScheduler
 
-import threading
 import json
 
-class contractOptons:
-    url_rpc_connect = 'https://eth-goerli.g.alchemy.com/v2/yri6erxLezvwpExVT5IPKPLzj-e64uzz'
-    w3_options = Web3(HTTPProvider(url_rpc_connect))
-    w3_options.middleware_onion.inject(geth_poa_middleware, layer=0)
-    address_owner = w3_options.eth.account.privateKeyToAccount(PRIVATE_KEY_OWNER).address
-
-    # smart contract Application
-    ApplicationAddress = '0xa5B4146383D6b5e23E51A0736d7a92BC7c837A31'
-    Application = w3_options.eth.contract(address=ApplicationAddress, abi=abiApplication)
-
-    #smart contract TotalAuction
-    TotalAuctionAddress = '0x7cCad800B2C983E63FD455DFf087d6FB1b73Bd43'
-    TotalAuction = w3_options.eth.contract(address=TotalAuctionAddress, abi=abiTotalAuction)
+sched = BlockingScheduler()
 
 def CallBackMempool(op_code, group, key, value, arg):
     logIt.notice('CallBack Mempool')
@@ -37,43 +21,30 @@ def CallBackMempool(op_code, group, key, value, arg):
             return
 
 
-def eventApply():
-    try:
-        #Checking the last block for an event
-        apply = contractOptons.Application.events.Apply.createFilter(fromBlock='latest').get_all_entries()
-        ###If there is an event in the blocks, extract it###
-        if len(apply) > 0:
-            logIt.notice("apply >0")
+def create_datum_for_new_events(contract_provider, event_name):
+
+    apply = contract_provider.all_events_from_last_try(event_name=event_name)
+    for event in apply:
+        if event_name == "Application":
+            auctionID = event['args']['auctionID']
+            participant = event['args']['participant']
+            project_name = event['args']['project_name']
+            project_type = event['args']['project_type']
+            metaURI = event['args']['metaURI']
+            tokenAddr = event['args']['sc_address']
+
+            application = {
+                "auctionID": auctionID,
+                "participant": participant,
+                "project_name": project_name,
+                "project_type": project_type,
+                "metaURI": metaURI,
+                "tokenAddr": tokenAddr
+            }
+            ###  sending to native blockchain  ###
+            datumToMempool(application)
+        else:
             for event in apply:
-                auctionID = event['args']['auctionID']
-                participant = event['args']['participant']
-                project_name = event['args']['project_name']
-                project_type = event['args']['project_type']
-                metaURI = event['args']['metaURI']
-                tokenAddr = event['args']['sc_address']
-
-                application = {
-                    "auctionID": auctionID,
-                    "participant": participant,
-                    "project_name": project_name,
-                    "project_type": project_type,
-                    "metaURI": metaURI,
-                    "tokenAddr": tokenAddr
-                }
-                ###  sending to native blockchain  ###
-                datumToMempool(application)
-
-        threading.Timer(1, eventApply, args=()).start()
-    except:
-        threading.Timer(1, eventApply, args=()).start()
-
-
-def eventBid():
-    try:
-        bid = contractOptons.Application.events.BID.createFilter(fromBlock='latest').get_all_entries()
-        if len(bid) > 0:
-            logIt.notice("bid >0")
-            for event in bid:
                 projectID = event['args']['projectID']
                 bidder = event['args']['bidder']
                 timestamp = event['args']['timestamp']
@@ -92,27 +63,18 @@ def eventBid():
                 datumToMempool(bidder_auction)
 
 
-        threading.Timer(1, eventBid, args=()).start()
-    except:
-        threading.Timer(1, eventBid, args=()).start()
 
-def datumToMempool(bidder):
-    try:
-        bidder = json.dumps(bidder).encode('utf-8')
-        datum = Datum(0xFFFF, bidder)
-        Mempool.addDatum(Zero_chain, datum)
-        return True
-
-    except:
-        return False
-
-
-def searchEvent():
-    p = Process(target=eventApply())
-    p2 = Process(target=eventBid())
-    p.start()
-    p2.start()
-
+def init_periodic_chain_scan(contract_providers, event_name):
+    print("asf")
+    for contract_provider in contract_providers:
+        sched.add_job(
+            create_datum_for_new_events,
+            'cron',
+            args=(contract_provider, event_name),
+            second=10,
+            id="tokens_search_{}_{}".format(contract_provider.name, event_name),
+            replace_existing=True
+        )
 
 ### Adding a participant to the contract after he has passed the selection,
 ### we get a participant from the native blockchain
@@ -149,8 +111,20 @@ def add_bidder_to_contract(auctionID,
 
     contractOptons.w3_options.eth.waitForTransactionReceipt(tx_hash)
 
+def datumToMempool(bidder):
+    try:
+        bidder = json.dumps(bidder).encode('utf-8')
+        datum = Datum(0xFFFF, bidder)
+        Mempool.addDatum(Zero_chain, datum)
+        return True
+
+    except:
+        return False
 def init():
     logIt.notice("Start plugin")
-    searchEvent()
+    init_periodic_chain_scan(CONTRACT_PROVIDERS, event_name="Apply")
+    init_periodic_chain_scan(CONTRACT_PROVIDERS, event_name="BID")
+    sched.start()
     Zero_chain.addMempoolNotify(CallBackMempool, "Callback zerochain")
     return 0
+

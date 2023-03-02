@@ -1,7 +1,0 @@
-from math import sqrt
-
-x = 9074334736720000000000
-y = 390615510000000000
-liq = sqrt(x*y)
-l= 504971027522808088
-print(liq)
