@@ -16,7 +16,7 @@ PRIVATE_KEY_OWNER = ''
 
 GOERLI_AUCTION_APPLICATION = ContractProvider(name="Goerli",
                                    provider_url="https://eth-goerli.g.alchemy.com/v2/yri6erxLezvwpExVT5IPKPLzj-e64uzz",
-                                   contract_address="0xa5B4146383D6b5e23E51A0736d7a92BC7c837A31",
+                                   contract_address="0x798d66afc3Ea3fd0c275723Ab4a6D407b4f93c1d",
                                    abi=abiApplication
                                    )
 

@@ -1,7 +1,7 @@
 from DAP.Core import logIt
 from CellFrame.Common import Datum
 from CellFrame.Chain import Mempool
-from  settings import CONTRACT_PROVIDERS,PRIVATE_KEY_OWNER
+from settings import CONTRACT_PROVIDERS,PRIVATE_KEY_OWNER,Zero_chain,GOERLI_AUCTION_APPLICATION
 
 from apscheduler.schedulers.background import BlockingScheduler
 
@@ -32,14 +32,21 @@ def create_datum_for_new_events(contract_provider, event_name):
             project_type = event['args']['project_type']
             metaURI = event['args']['metaURI']
             tokenAddr = event['args']['sc_address']
+            txHash = event['transactionHash'].hex()
 
             application = {
-                "auctionID": auctionID,
-                "participant": participant,
-                "project_name": project_name,
-                "project_type": project_type,
-                "metaURI": metaURI,
-                "tokenAddr": tokenAddr
+                    "type":"AUCTIONS",
+                    "subtype": "APPLY",
+                    "version":"1",
+                    "data": {
+                            "auctionID": auctionID,
+                            "participant": participant,
+                            "project_name": project_name,
+                            "project_type": project_type,
+                            "metaURI": metaURI,
+                            "tokenAddr": tokenAddr,
+                            "txHash": txHash
+                        }
             }
             ###  sending to native blockchain  ###
             datumToMempool(application)
@@ -50,14 +57,21 @@ def create_datum_for_new_events(contract_provider, event_name):
                 timestamp = event['args']['timestamp']
                 tokenAddress = event['args']['tokenAddress']
                 amount = event['args']['amount']
+                txHash = event['transactionHash'].hex()
 
                 bidder_auction = {
-                    "projectID" : projectID,
-                    "bidder" : bidder,
-                    "timestamp" : timestamp,
-                    "tokenAddress" : tokenAddress,
-                    "amount" : amount
-                }
+                    "type":"AUCTIONS",
+                    "subtype": "BID",
+                    "version":"1",
+                    "data": {
+                            "projectID" : projectID,
+                            "bidder" : bidder,
+                            "timestamp" : timestamp,
+                            "tokenAddress" : tokenAddress,
+                            "amount" : amount,
+                            "txHash": txHash
+                            }
+                     }
 
                 ###  sending to native blockchain  ###
                 datumToMempool(bidder_auction)
@@ -66,15 +80,15 @@ def create_datum_for_new_events(contract_provider, event_name):
 
 def init_periodic_chain_scan(contract_providers, event_name):
     print("asf")
-    for contract_provider in contract_providers:
-        sched.add_job(
-            create_datum_for_new_events,
-            'cron',
-            args=(contract_provider, event_name),
-            second=10,
-            id="tokens_search_{}_{}".format(contract_provider.name, event_name),
-            replace_existing=True
-        )
+    #for contract_provider in contract_providers:
+    sched.add_job(
+        create_datum_for_new_events,
+        'cron',
+        args=(contract_providers, event_name),
+        second=3,
+        id="tokens_search_{}_{}".format(contract_providers.name, event_name),
+        replace_existing=True
+    )
 
 ### Adding a participant to the contract after he has passed the selection,
 ### we get a participant from the native blockchain
@@ -122,8 +136,8 @@ def datumToMempool(bidder):
         return False
 def init():
     logIt.notice("Start plugin")
-    init_periodic_chain_scan(CONTRACT_PROVIDERS, event_name="Apply")
-    init_periodic_chain_scan(CONTRACT_PROVIDERS, event_name="BID")
+    init_periodic_chain_scan(GOERLI_AUCTION_APPLICATION, event_name="Apply")
+    #init_periodic_chain_scan(CONTRACT_PROVIDERS, event_name="BID")
     sched.start()
     Zero_chain.addMempoolNotify(CallBackMempool, "Callback zerochain")
     return 0
