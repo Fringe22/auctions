@@ -23,4 +23,3 @@ class GDBTable:
 
 
 APPLY_DB = GDBTable("auction.{}.applications".format(net))
-BID_DB = GDBTable("auction.{}.biders".format(net))

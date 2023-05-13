@@ -1,75 +1,55 @@
 from DAP.Core import logIt
 from CellFrame.Common import Datum
 from CellFrame.Chain import Mempool
-from settings import CONTRACT_PROVIDERS,zero_chain
+from settings import CONTRACT_PROVIDERS,zero_chain,net
 from apscheduler.schedulers.background import BlockingScheduler
 import json
-from auction_database import APPLY_DB,BID_DB
+from auction_database import GDBTable
 
 sched = BlockingScheduler()
 
 def create_datum_for_new_events(contract_provider, event_name):
 
-    apply = contract_provider.all_events_from_last_try(event_name=event_name)
-    logIt.notice("event " + str(apply))
+    events = contract_provider.all_events_from_last_try(event_name=event_name)
+    logIt.notice("event " + str(events))
 
-    for event in apply:
+    for event in events:
         if event_name == "Apply":
-            auctionID = event['args']['auctionID']
-            participant = event['args']['participant']
-            project_name = event['args']['project_name']
-            project_type = event['args']['project_type']
-            metaURI = event['args']['metaURI']
-            tokenAddr = event['args']['sc_address']
-            txHash = event['transactionHash']
-
-            application = {
-                    "type":"AUCTIONS",
-                    "subtype": "APPLY",
-                    "version":"1",
-                    "data": {
-                            "auctionID": auctionID,
-                            "participant": participant,
-                            "project_name": project_name,
-                            "project_type": project_type,
-                            "metaURI": metaURI,
-                            "tokenAddr": tokenAddr,
-                            "txHash": str(txHash)
-                        }
+            data = {
+                "auctionID": event['args']['auctionID'],
+                "participant": event['args']['participant'],
+                "project_name": event['args']['project_name'],
+                "project_type": event['args']['project_type'],
+                "metaURI": event['args']['metaURI'],
+                "tokenAddr": event['args']['sc_address'],
+                "txHash": str(event['transactionHash'].hex())
             }
-
-            logIt.notice(str(project_name))
-            ###  sending to DataBase  ###
-            APPLY_DB.set(str(txHash),application)
-            ###  sending to native blockchain  ###
-            datumToMempool(application)
-
+        elif event_name == "BID":
+            data = {
+                "projectID": event['args']['projectID'],
+                "bidder": event['args']['bidder'],
+                "timestamp": event['args']['timestamp'],
+                "tokenAddress": event['args']['tokenAddress'],
+                "amount": event['args']['amount'],
+                "txHash": str(event['transactionHash'].hex())
+            }
         else:
-            for event in apply:
-                projectID = event['args']['projectID']
-                bidder = event['args']['bidder']
-                timestamp = event['args']['timestamp']
-                tokenAddress = event['args']['tokenAddress']
-                amount = event['args']['amount']
-                txHash = event['transactionHash'].hex()
+            logIt.error("DONT SEARCH EVENT")
+            return False
 
-                application = {
-                    "type":"AUCTIONS",
-                    "subtype": "BID",
-                    "version":"1",
-                    "data": {
-                            "projectID": projectID,
-                            "bidder": bidder,
-                            "timestamp": timestamp,
-                            "tokenAddress": tokenAddress,
-                            "amount": amount,
-                            "txHash": str(txHash)
-                            }
-                     }
-                ###  sending to DataBase  ###
-                BID_DB.set(str(txHash), application)
-                ###  sending to native blockchain  ###
-                datumToMempool(application)
+        db_data = {
+                "type":"AUCTIONS",
+                "subtype": "APPLY",
+                "version":"1",
+                "data": data
+        }
+        DATA_BASE = GDBTable("auction.{}.{}".format(net, event_name))
+        ###  sending to DataBase  ###
+        DATA_BASE.set(data["txHash"],db_data)
+        ###  sending to native blockchain  ###
+        datumToMempool(db_data)
+        test_get_db(DATA_BASE,data["txHash"])
+
 
 
 
@@ -96,6 +76,9 @@ def datumToMempool(data):
         logIt.error("ERROR_SENDING_DATUM_TO_MEMPOOL")
         return False
 
+def test_get_db(db,txhash):
+    data = db.get(txhash,"ERROR___404")
+    logIt.notice(str(data))
 def init():
     logIt.notice("______Start plugin AUCTION _______")
 

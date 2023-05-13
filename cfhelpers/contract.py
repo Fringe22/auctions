@@ -1,5 +1,6 @@
 from web3 import Web3, HTTPProvider
 from web3.middleware import geth_poa_middleware
+from DAP.Core import logIt
 from web3.auto import w3
 from eth_account.messages import encode_defunct
 
