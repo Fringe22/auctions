@@ -1,0 +1,29 @@
+from auction_database import GDBTable
+import settings
+import pickle
+from DAP.Core import logIt
+
+APPLY_DB = GDBTable("auction.{}.application".format(settings.net))
+def set_table():
+
+    users = {
+        "TIMUR": "26"
+    }
+    APPLY_DB.set("MYDB",users)
+
+    logIt.notice(str(APPLY_DB.group_list()))
+
+    get = APPLY_DB.get("MYDB", "ERROR")
+    logIt.notice(str(get))
+
+def get_table():
+    get = APPLY_DB.get("MYDB","ERROR")
+
+    logIt.notice(str(get))
+    logIt.notice(str(mydb.group_list()))
+
+def init():
+    set_table()
+    get_table()
+    logIt.notice("Start plugin GDB")
+    return 0

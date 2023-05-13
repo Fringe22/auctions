@@ -74,13 +74,12 @@ class ContractProvider:
         
 
     def all_events(self, event_name, **kwargs):
-        return self.contract.events[event_name].createFilter(**kwargs).get_all_entries()
+        return self.contract.events[event_name].create_filter(**kwargs).get_all_entries()
     
     def all_events_from_last_try(self, event_name):
-        block = self.w3.eth.blockNumber
-        print(block)
-        events = self.contract.events[event_name].createFilter(fromBlock=self.__last_attempt_block).get_all_entries()
-        #logIt.notice("{} events from {} to {} block: {}".format(self.name, self.__last_attempt_block, block, len(events)))
+        block = self.w3.eth.block_number
+        events = self.contract.events[event_name].create_filter(fromBlock=self.__last_attempt_block).get_all_entries()
+        logIt.notice("{} events from {} to {} block: {}".format(self.name, self.__last_attempt_block, block, len(events)))
         self.__last_attempt_block = block
         return events
     
