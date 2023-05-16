@@ -18,8 +18,8 @@ class Auction:
         self.final_time = final_time
 
 #request final auction
-def auction_start():
-    auction = Auction(datetime.now().timestamp(), 1)
+def auction_start(auction_id):
+    auction = Auction(datetime.now().timestamp(), auction_id)
 
     requests = False
 
