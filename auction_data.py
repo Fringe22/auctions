@@ -5,6 +5,7 @@ from settings import CONTRACT_PROVIDERS,zero_chain,net
 from apscheduler.schedulers.background import BlockingScheduler
 import json
 from auction_database import GDBTable
+import auctions
 
 sched = BlockingScheduler()
 
@@ -22,8 +23,12 @@ def create_datum_for_new_events(contract_provider, event_name):
                 "project_type": event['args']['project_type'],
                 "metaURI": event['args']['metaURI'],
                 "tokenAddr": event['args']['sc_address'],
+                "tokenAmount": event['args']['amountTokenProject'],
+                "timestamp": event['args']['timestamp'],
+                "projectId": event['args']['projectId'],
                 "txHash": str(event['transactionHash'].hex())
             }
+            key = data["projectId"]
         elif event_name == "BID":
             data = {
                 "projectID": event['args']['projectID'],
@@ -33,6 +38,7 @@ def create_datum_for_new_events(contract_provider, event_name):
                 "amount": event['args']['amount'],
                 "txHash": str(event['transactionHash'].hex())
             }
+            key = data["txHash"]
         else:
             logIt.error("DONT SEARCH EVENT")
             return False
@@ -45,12 +51,10 @@ def create_datum_for_new_events(contract_provider, event_name):
         }
         DATA_BASE = GDBTable("auction.{}.{}".format(net, event_name))
         ###  sending to DataBase  ###
-        DATA_BASE.set(data["txHash"],db_data)
+        DATA_BASE.set(key,db_data)
         ###  sending to native blockchain  ###
         datumToMempool(db_data)
         test_get_db(DATA_BASE,data["txHash"])
-
-
 
 
 def init_periodic_chain_scan(contract_providers, event_name):
@@ -79,6 +83,7 @@ def datumToMempool(data):
 def test_get_db(db,txhash):
     data = db.get(txhash,"ERROR___404")
     logIt.notice(str(data))
+    auctions.add_participant(txhash)
 def init():
     logIt.notice("______Start plugin AUCTION _______")
 
