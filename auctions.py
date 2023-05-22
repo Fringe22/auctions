@@ -1,31 +1,40 @@
-from auction_data import init
+from auction_data import init,GDB
 from DAP.Core import logIt
 from CellFrame.Common import Datum
+from CellFrame import AppCliServer
 from CellFrame.Chain import Mempool
-from settings import CONTRACT_PROVIDERS, zero_chain, net, GOERLI_AUCTION_APPLICATION
+from settings import CONTRACT_PROVIDERS, zero_chain, net, GOERLI_AUCTION_APPLICATION, LP_TOKE_GOERLI, address_lp, address_cell
 from auction_database import GDBTable
 from datetime import timedelta, datetime
 from random import randint
 
+#??????????????????? нужно это ли вообще
+#? Как правильно его стартовать
+#? Какие данные надо пушить в блокчейн о старте
 class Auction:
     def __init__(self, start_time, auction_id, final_time=None):
-        self.start_time = start_time
-        self.mid_time = start_time + timedelta(seconds=120).total_seconds()
+        self.start_time = int(start_time)
+        self.mid_time = self.start_time + timedelta(seconds=1).total_seconds()
         self.auction_id = auction_id
         self.final_time = final_time
 
 #request final auction
+auction_0 = Auction(datetime.now().timestamp(),1)
+def stop_auc():
+    last_project_id = GOERLI_AUCTION_APPLICATION.functions.last_project().call()  # функция контракта которая выдает последний айди проекта
+    auction_0.final_time = finish_auction(auction_0.mid_time)
+    winner = winner_auction(int(auction_0.final_time), last_project_id)
 
-requests = False
-# Старт аукциона
+    logIt.notice("_________WINER__address___ = {}".format(winner))
+# Старт аукциона?????????????
 def auction_start(auction_id):
 
     auction = Auction(datetime.now().timestamp(), auction_id)
+    auction_0 = auction
+
     # какой то запрос который завершает аукциона
-    if requests:
-        last_project_id = GOERLI_AUCTION_APPLICATION.functions.last_project() # функция контракта которая выдает последний айди проекта
-        auction.final_time = finish_auction(auction.mid_time)
-        return winner_auction(auction.final_time, last_project_id)
+
+    logIt.notice("[AUCTION STARTED][ID] = {}".format(auction_id))
 
 # Функция для вычисления ретроактивного завершения
 def finish_auction(mid_time):
@@ -38,23 +47,23 @@ def calculate_score(key,amount):
 
     #cell = количество села в лп паре в2
     #tsp = тотал саплай лп пары
-    amount_cell = amount * CELL / TSP
+    amount_cell = amount * (LP_TOKE_GOERLI.functions.getReserv()[1] / LP_TOKE_GOERLI.functions.totalSupply())
     add_score_to_participant(key, amount_cell)
 
 # добавление балов проекту после проверки каким токеном было проголосовано
 def add_score_project(key):
 
     bd_bid = GDBTable("auction.{}.BID".format(net))
-    bd_bid_data = bd_bid.set(key, "NOT_BIDDERS KEY= {}".format(key))["data"]
+    bd_bid_data = bd_bid.set(key, "NOT_BIDDERS KEY= {}".format(key))
 
-    project_id = bd_bid_data["projectID"]
-    token_addr = bd_bid_data["tokenAddress"]
-    amount = bd_bid_data["amount"]
+    project_id = bd_bid_data["data"]["projectID"]
+    token_addr = bd_bid_data["data"]["tokenAddress"]
+    amount = bd_bid_data["data"]["amount"]
 
     #CELLADDR
-    if token_addr == "CELL_ADDRESS":
+    if token_addr == address_cell:
         add_score_to_participant(project_id, int(amount))
-    elif token_addr == "LP_TOKE":
+    elif token_addr == address_lp:
         calculate_score(key, amount)
     else:
         return False
@@ -63,9 +72,16 @@ def add_score_project(key):
 def add_score_to_participant(key,value):
 
     bd_participant = GDBTable("auction.{}.Participant".format(net))
-    score = int(bd_participant.get(key, "NOT_PARTICIPANT KEY= {}".format(key))["data"]["score"])
-    score += value
-    bd_participant.set(key["data"]["score"], score)
+
+    db_obj = bd_participant.get(key, "NOT_PARTICIPANT KEY= {}".format(key))
+
+    logIt.notice("SCORE: {}".format(db_obj))
+
+    db_obj["data"]["score"] = str(int(db_obj["data"]["score"]) + int(value))
+
+    bd_participant.set(key, db_obj)
+
+    logIt.notice("PARTICIPANT_SCORE: {}".format(db_obj))
 
 # Добавление участника проекта по ключу, участник обязательно должен быть в заявках
 def add_participant(key):
@@ -73,31 +89,35 @@ def add_participant(key):
     bd_applicant = GDBTable("auction.{}.Apply".format(net))
     bd_participant = GDBTable("auction.{}.Participant".format(net))
 
-    applicant_data = bd_applicant.get(key, "NOT_APPLICANT")["data"]
+    applicant_data = bd_applicant.get(key, "NOT_APPLICANT")
 
-    applicant = {
-        "project_id": applicant_data["projectId"],
-        "address": applicant_data["participant"],
-        "timestamp": applicant_data["timestamp"],
-        "token_amount": applicant_data["tokenAmount"],
-        "token_address": applicant_data["tokenAddr"],
-        "project_name": applicant_data["project_name"],
-        "project_type": applicant_data["project_type"],
-        "meta_uri": applicant_data["metaURI"],
-        "score": "0"
-    }
+    if applicant_data != "NOT_APPLICANT":
 
-    db_data = {
-        "type": "AUCTIONS",
-        "subtype": "PARTICIPANT",
-        "version": "1",
-        "data": applicant
-    }
+        applicant = {
+            "project_id": applicant_data["data"]["projectId"],
+            "address": applicant_data["data"]["participant"],
+            "timestamp": applicant_data["data"]["timestamp"],
+            "token_amount": applicant_data["data"]["tokenAmount"],
+            "token_address": applicant_data["data"]["tokenAddr"],
+            "project_name": applicant_data["data"]["project_name"],
+            "project_type": applicant_data["data"]["project_type"],
+            "meta_uri": applicant_data["data"]["metaURI"],
+            "score": "0"
+        }
 
-    bd_participant.set(key,db_data)
-    bd_applicant.delete(key)
+        db_data = {
+            "type": "AUCTIONS",
+            "subtype": "PARTICIPANT",
+            "version": "1",
+            "data": applicant
+        }
 
-    logIt.notice("APPLICANT_ADD: ", str(applicant))
+        bd_participant.set(key, db_data)
+        bd_applicant.delete(key)
+
+        logIt.notice("APPLICANT_ADD: ", str(applicant))
+    else:
+        return False
 
 # Вычисление победителя аукциона
 def winner_auction(final_time,last_key):
@@ -106,16 +126,69 @@ def winner_auction(final_time,last_key):
     max_score = 0
     auction_winner = ""
 
-    for i in range(last_key):
-        participant_data = bd_participant.get(i, "NOT_THIS_KEY")["data"]
-        score = participant_data["score"]
-        time_participant = participant_data["timestamp"]
+    logIt.notice("FINALTIME{}.LASTKEY{}".format(final_time,last_key))
 
-        if time_participant <= final_time and score > max_score:
-            auction_winner = participant_data["participant"]
-            max_score = score
+    for i in range(last_key):
+        participant_data = bd_participant.get(str(i), "NOT_THIS_KEY")
+        try:
+            score = participant_data["data"]["score"]
+            time_participant = participant_data["data"]["timestamp"]
+
+            logIt.notice("time_participant = {}".format(int(time_participant)))
+            logIt.notice("final_time = {}".format(int(final_time)))
+            logIt.notice("max_score = {}".format(int(score)))
+            logIt.notice("score = {}".format(int(score)))
+        except TypeError:
+            continue
+
+        if int(time_participant) <= int(final_time) and int(score) > int(max_score):
+            auction_winner = participant_data["data"]["address"]
+            logIt.notice("AUCTION_STOPED")
+            max_score = int(score)
+            break
+
+
+    logIt.notice("WINNER_AUCTION = {}".format(auction_winner))
+    logIt.notice("SCORE_WINNER = {}".format(max_score))
 
     return auction_winner
+    ###### Что нужно делать с победителем?????????
+
+def cli_auction_start(argv, indexStrReply):
+    if len(argv) == 2 :
+        id = argv[1]
+        auction_start(id)
+    else:
+        AppCliServer.setReplyText("error cli_auction_start", indexStrReply)
+
+def cli_auction_add_participant(argv, indexStrReply):
+    if len(argv) == 2:
+        key = argv[1]
+        add_participant(key)
+    else:
+        AppCliServer.setReplyText("error cli_auction_add_participant ", indexStrReply)
+
+def cli_del_part(argv, indexStrReply):
+    if len(argv) == 2:
+        key = argv[1]
+        bd_participant = GDBTable("auction.{}.Participant".format(net))
+        bd_participant.delete(key)
+    else:
+        AppCliServer.setReplyText("error cli_auction_del ", indexStrReply)
+
+
+def cli_auction_add_score(argv,indexStrReply):
+    if len(argv) == 3:
+        key = argv[1]
+        value = argv[2]
+
+        add_score_to_participant(key, value)
+
+    else:
+        AppCliServer.setReplyText("error cli_auction_add_score", indexStrReply)
+def cli_auction_stop(argv, indexStrReply):
+    stop_auc()
+
 
 init()
 

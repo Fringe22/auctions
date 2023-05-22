@@ -1,5 +1,6 @@
 from DAP.Core import logIt
 from CellFrame.Common import Datum
+from CellFrame import AppCliServer
 from CellFrame.Chain import Mempool
 from settings import CONTRACT_PROVIDERS,zero_chain,net
 from apscheduler.schedulers.background import BlockingScheduler
@@ -9,6 +10,8 @@ import auctions
 
 sched = BlockingScheduler()
 
+
+GDB = ""
 def create_datum_for_new_events(contract_provider, event_name):
 
     events = contract_provider.all_events_from_last_try(event_name=event_name)
@@ -17,25 +20,25 @@ def create_datum_for_new_events(contract_provider, event_name):
     for event in events:
         if event_name == "Apply":
             data = {
-                "auctionID": event['args']['auctionID'],
+                "auctionID": str(event['args']['auctionID']),
                 "participant": event['args']['participant'],
                 "project_name": event['args']['project_name'],
                 "project_type": event['args']['project_type'],
                 "metaURI": event['args']['metaURI'],
                 "tokenAddr": event['args']['sc_address'],
-                "tokenAmount": event['args']['amountTokenProject'],
-                "timestamp": event['args']['timestamp'],
-                "projectId": event['args']['projectId'],
+                "tokenAmount": str(event['args']['amountTokenProject']),
+                "timestamp": str(event['args']['timestamp']),
+                "projectId": str(event['args']['projectId']),
                 "txHash": str(event['transactionHash'].hex())
             }
             key = data["projectId"]
         elif event_name == "BID":
             data = {
-                "projectID": event['args']['projectID'],
+                "projectID": str(event['args']['projectID']),
                 "bidder": event['args']['bidder'],
-                "timestamp": event['args']['timestamp'],
+                "timestamp": str(event['args']['timestamp']),
                 "tokenAddress": event['args']['tokenAddress'],
-                "amount": event['args']['amount'],
+                "amount": str(event['args']['amount']),
                 "txHash": str(event['transactionHash'].hex())
             }
             key = data["txHash"]
@@ -53,8 +56,8 @@ def create_datum_for_new_events(contract_provider, event_name):
         ###  sending to DataBase  ###
         DATA_BASE.set(key,db_data)
         ###  sending to native blockchain  ###
-        datumToMempool(db_data)
-        test_get_db(DATA_BASE,data["txHash"])
+        #datumToMempool(db_data)
+        test_get_db(event_name,key)
 
 
 def init_periodic_chain_scan(contract_providers, event_name):
@@ -80,15 +83,33 @@ def datumToMempool(data):
         logIt.error("ERROR_SENDING_DATUM_TO_MEMPOOL")
         return False
 
-def test_get_db(db,txhash):
-    data = db.get(txhash,"ERROR___404")
+def test_get_db(dbname,key):
+
+    db = GDBTable("auction.{}.{}".format(net, dbname))
+    data = db.get(key,"ERROR___404")
     logIt.notice(str(data))
-    auctions.add_participant(txhash)
+
+
+def cli(argv, indexStrReply):
+    if len(argv) == 3:
+        dbname = argv[1]
+        key = argv[2]
+        test_get_db(dbname, key)
+
+    else:
+        AppCliServer.setReplyText("error cli_auction_add_participant ", indexStrReply)
 def init():
     logIt.notice("______Start plugin AUCTION _______")
 
     init_periodic_chain_scan(CONTRACT_PROVIDERS, event_name="Apply")
     init_periodic_chain_scan(CONTRACT_PROVIDERS, event_name="BID")
+
+    AppCliServer.cmdItemCreate("start_auction", auctions.cli_auction_start, "START_AUCTION", "")
+    AppCliServer.cmdItemCreate("add_part", auctions.cli_auction_add_participant, "ADD_PART", "")
+    AppCliServer.cmdItemCreate("add_score", auctions.cli_auction_add_score, "ADD_SCORE", "")
+    AppCliServer.cmdItemCreate("stop_auc", auctions.cli_auction_stop, "STOP_AUCTION", "")
+    AppCliServer.cmdItemCreate("get_db", cli, "STOP_AUCTION", "")
+    AppCliServer.cmdItemCreate("del_part", auctions.cli_del_part, "DEL", "")
 
     sched.start()
     return 0
