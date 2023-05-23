@@ -1,4 +1,4 @@
-from auction_data import init,GDB
+from auction_data import init,datumToMempool
 from DAP.Core import logIt
 from CellFrame.Common import Datum
 from CellFrame import AppCliServer
@@ -18,23 +18,61 @@ class Auction:
         self.auction_id = auction_id
         self.final_time = final_time
 
+
 #request final auction
+#auction_0 это полученный аукцион старта с нашего БЧ и обявленный классом Auction
 auction_0 = Auction(datetime.now().timestamp(),1)
+
+
 def stop_auc():
+
     last_project_id = GOERLI_AUCTION_APPLICATION.functions.last_project().call()  # функция контракта которая выдает последний айди проекта
     auction_0.final_time = finish_auction(auction_0.mid_time)
     winner = winner_auction(int(auction_0.final_time), last_project_id)
 
+    data = {
+        "AUCTION_NUMBER_OF_PARTICIPANT": last_project_id,
+        "AUCTION_STOP_TIMESTAMP": auction_0.final_time,
+        "AUCTION_WINER": winner
+    }
+
+    auction_data_stop = {
+        "type": "AUCTIONS",
+        "subtype": "STOP",
+        "version": auction_0.auction_id,
+        "data": data
+    }
+
+    datumToMempool(auction_data_stop)
+
     logIt.notice("_________WINER__address___ = {}".format(winner))
-# Старт аукциона?????????????
+
+
+
 def auction_start(auction_id):
 
     auction = Auction(datetime.now().timestamp(), auction_id)
-    auction_0 = auction
 
-    # какой то запрос который завершает аукциона
+    data = {
+        "AUCTION_ID": auction.auction_id,
+        "AUCTION_TIME_START": auction.start_time,
+        "AUCTION_TIME_MID": auction.mid_time,
+        "AUCTION_FINAL_TIME": 0
+    }
+
+    auction_data_start = {
+        "type": "AUCTIONS",
+        "subtype": "START",
+        "version": auction_id,
+        "data": data
+    }
+
+    datumToMempool(auction_data_start)
 
     logIt.notice("[AUCTION STARTED][ID] = {}".format(auction_id))
+
+
+
 
 # Функция для вычисления ретроактивного завершения
 def finish_auction(mid_time):
@@ -49,6 +87,8 @@ def calculate_score(key,amount):
     #tsp = тотал саплай лп пары
     amount_cell = amount * (LP_TOKE_GOERLI.functions.getReserv()[1] / LP_TOKE_GOERLI.functions.totalSupply())
     add_score_to_participant(key, amount_cell)
+
+
 
 # добавление балов проекту после проверки каким токеном было проголосовано
 def add_score_project(key):
@@ -68,23 +108,30 @@ def add_score_project(key):
     else:
         return False
 
+
+
 # Прямое добавление балов проекту
 def add_score_to_participant(key,value):
 
     bd_participant = GDBTable("auction.{}.Participant".format(net))
-
+    # Надо получить участника с бд или же с бч?????????????????
     db_obj = bd_participant.get(key, "NOT_PARTICIPANT KEY= {}".format(key))
 
     logIt.notice("SCORE: {}".format(db_obj))
 
     db_obj["data"]["score"] = str(int(db_obj["data"]["score"]) + int(value))
-
+    #Добавления балов в бд или же в бч????????????????????
     bd_participant.set(key, db_obj)
+    datumToMempool(db_obj)
 
-    logIt.notice("PARTICIPANT_SCORE: {}".format(db_obj))
 
-# Добавление участника проекта по ключу, участник обязательно должен быть в заявках
+
+
+# Добавление участника проекта по ключу, участник обязательно должен быть в заявках (в БД)
 def add_participant(key):
+
+    # Нужна какая то проверка между subtype = EVENTS и subtype = DATA_BASE на идентичность???
+    # или же все данные класть исключительно с нашего бч ???
 
     bd_applicant = GDBTable("auction.{}.Apply".format(net))
     bd_participant = GDBTable("auction.{}.Participant".format(net))
@@ -107,7 +154,7 @@ def add_participant(key):
 
         db_data = {
             "type": "AUCTIONS",
-            "subtype": "PARTICIPANT",
+            "subtype": "DATA_BASE",
             "version": "1",
             "data": applicant
         }
@@ -119,9 +166,12 @@ def add_participant(key):
     else:
         return False
 
+
+
+
 # Вычисление победителя аукциона
 def winner_auction(final_time,last_key):
-
+# Верно ли делать выявление победителя с БД? Или же надо искать всех участников в блокчейне??????????
     bd_participant = GDBTable("auction.{}.Participant".format(net))
     max_score = 0
     auction_winner = ""
@@ -153,6 +203,9 @@ def winner_auction(final_time,last_key):
 
     return auction_winner
     ###### Что нужно делать с победителем?????????
+
+
+
 
 def cli_auction_start(argv, indexStrReply):
     if len(argv) == 2 :

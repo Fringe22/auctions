@@ -34,6 +34,7 @@ def create_datum_for_new_events(contract_provider, event_name):
             key = data["projectId"]
         elif event_name == "BID":
             data = {
+                "auctionID": str(event['args']['auctionID']),
                 "projectID": str(event['args']['projectID']),
                 "bidder": event['args']['bidder'],
                 "timestamp": str(event['args']['timestamp']),
@@ -45,11 +46,11 @@ def create_datum_for_new_events(contract_provider, event_name):
         else:
             logIt.error("DONT SEARCH EVENT")
             return False
-
+        # Надо ли название базы данных добавить в db_data для того чтобы понимать в какой БД лежат эти данные?????????
         db_data = {
                 "type":"AUCTIONS",
-                "subtype": "APPLY",
-                "version":"1",
+                "subtype": "EVENTS",
+                "version": data["auctionID"],
                 "data": data
         }
         DATA_BASE = GDBTable("auction.{}.{}".format(net, event_name))
@@ -77,7 +78,7 @@ def datumToMempool(data):
         datum = Datum(0xFFFF, data)
         Mempool.addDatum(zero_chain, datum)
         logIt.notice("SENDING_DATUM_TO_MEMPOOL")
-        return True
+        return datum
 
     except:
         logIt.error("ERROR_SENDING_DATUM_TO_MEMPOOL")
