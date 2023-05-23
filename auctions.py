@@ -1,16 +1,25 @@
+import json
+
 from auction_data import init,datumToMempool
 from DAP.Core import logIt
+
 from CellFrame.Common import Datum
 from CellFrame import AppCliServer
 from CellFrame.Chain import Mempool
-from settings import CONTRACT_PROVIDERS, zero_chain, net, GOERLI_AUCTION_APPLICATION, LP_TOKE_GOERLI, address_lp, address_cell
+
+from settings import (
+    zero_chain,
+    net,
+    GOERLI_AUCTION_APPLICATION,
+    LP_TOKE_GOERLI,
+    address_lp,
+    address_cell
+)
+
 from auction_database import GDBTable
 from datetime import timedelta, datetime
 from random import randint
 
-#??????????????????? нужно это ли вообще
-#? Как правильно его стартовать
-#? Какие данные надо пушить в блокчейн о старте
 class Auction:
     def __init__(self, start_time, auction_id, final_time=None):
         self.start_time = int(start_time)
@@ -18,56 +27,69 @@ class Auction:
         self.auction_id = auction_id
         self.final_time = final_time
 
-
-#request final auction
-#auction_0 это полученный аукцион старта с нашего БЧ и обявленный классом Auction
-auction_0 = Auction(datetime.now().timestamp(),1)
-
+def notifyAtom(atomobj, size, arg):
+    datums = zero_chain.atomGetDatums(atomobj, size)
+#############################################
 
 def stop_auc():
+    auction_status = GDBTable("auction.{}.status".format(net))
+
+    auction_db = auction_status.get("1", "NOT AUCTION")
+    auction_db["status"] = "STOP"
+
+    auction_id = auction_db["data"]["AUCTION_ID"]
+    auction_time_start = auction_db["data"]["AUCTION_TIME_START"]
+
+    auction = Auction(auction_time_start, auction_id)
 
     last_project_id = GOERLI_AUCTION_APPLICATION.functions.last_project().call()  # функция контракта которая выдает последний айди проекта
-    auction_0.final_time = finish_auction(auction_0.mid_time)
-    winner = winner_auction(int(auction_0.final_time), last_project_id)
+    auction.final_time = finish_auction(auction.mid_time)
+
+    winner = winner_auction(int(auction.final_time), last_project_id)
 
     data = {
         "AUCTION_NUMBER_OF_PARTICIPANT": last_project_id,
-        "AUCTION_STOP_TIMESTAMP": auction_0.final_time,
+        "AUCTION_STOP_TIMESTAMP": auction.final_time,
         "AUCTION_WINER": winner
     }
 
     auction_data_stop = {
         "type": "AUCTIONS",
-        "subtype": "STOP",
-        "version": auction_0.auction_id,
+        "subtype": "STATUS",
+        "status": "STOP",
+        "version": auction.auction_id,
         "data": data
     }
 
     datumToMempool(auction_data_stop)
+    auction_status.set(auction_id, auction_data_stop)
 
     logIt.notice("_________WINER__address___ = {}".format(winner))
 
+#Нужна проверка не остановлен ли аукцион_-------------------
 
 
 def auction_start(auction_id):
-
+    auction_status = GDBTable("auction.{}.status".format(net))
     auction = Auction(datetime.now().timestamp(), auction_id)
 
     data = {
         "AUCTION_ID": auction.auction_id,
         "AUCTION_TIME_START": auction.start_time,
-        "AUCTION_TIME_MID": auction.mid_time,
-        "AUCTION_FINAL_TIME": 0
+        "AUCTION_TIME_MID": auction.mid_time
     }
 
     auction_data_start = {
         "type": "AUCTIONS",
-        "subtype": "START",
+        "subtype": "STATUS",
+        "status": "START",
         "version": auction_id,
         "data": data
     }
 
-    datumToMempool(auction_data_start)
+    auction_data_start["datum"] = str(datumToMempool(auction_data_start))
+    auction_status.set(auction_id, auction_data_start)
+
 
     logIt.notice("[AUCTION STARTED][ID] = {}".format(auction_id))
 
@@ -135,6 +157,7 @@ def add_participant(key):
 
     bd_applicant = GDBTable("auction.{}.Apply".format(net))
     bd_participant = GDBTable("auction.{}.Participant".format(net))
+    auction_status = GDBTable("auction.{}.status".format(net))
 
     applicant_data = bd_applicant.get(key, "NOT_APPLICANT")
 
@@ -142,6 +165,7 @@ def add_participant(key):
 
         applicant = {
             "project_id": applicant_data["data"]["projectId"],
+            "auctionID": applicant_data["data"]["auctionID"],
             "address": applicant_data["data"]["participant"],
             "timestamp": applicant_data["data"]["timestamp"],
             "token_amount": applicant_data["data"]["tokenAmount"],
@@ -151,6 +175,17 @@ def add_participant(key):
             "meta_uri": applicant_data["data"]["metaURI"],
             "score": "0"
         }
+
+        status = auction_status.get(applicant["auctionID"], "NOT_STATUS")
+        try:
+            timestart = int(status["data"]["AUCTION_TIME_START"])
+        except:
+            timestart = 0
+
+        if status["status"] != "START" or int(applicant["timestamp"]) < timestart:
+            logIt.notice("TIME_PARTICIPANT < START_TIME_AUCTION or AUCTION_STOPED")
+            return
+
 
         db_data = {
             "type": "AUCTIONS",
@@ -173,13 +208,16 @@ def add_participant(key):
 def winner_auction(final_time,last_key):
 # Верно ли делать выявление победителя с БД? Или же надо искать всех участников в блокчейне??????????
     bd_participant = GDBTable("auction.{}.Participant".format(net))
+
     max_score = 0
     auction_winner = ""
+    winer_score = 0
 
-    logIt.notice("FINALTIME{}.LASTKEY{}".format(final_time,last_key))
+    logIt.notice("FINALTIME= {}.LASTKEY= {}".format(final_time,last_key))
 
-    for i in range(last_key):
+    for i in range(last_key +1):
         participant_data = bd_participant.get(str(i), "NOT_THIS_KEY")
+
         try:
             score = participant_data["data"]["score"]
             time_participant = participant_data["data"]["timestamp"]
@@ -192,14 +230,16 @@ def winner_auction(final_time,last_key):
             continue
 
         if int(time_participant) <= int(final_time) and int(score) > int(max_score):
+
             auction_winner = participant_data["data"]["address"]
+            winer_score = int(score)
             logIt.notice("AUCTION_STOPED")
-            max_score = int(score)
-            break
+
+
 
 
     logIt.notice("WINNER_AUCTION = {}".format(auction_winner))
-    logIt.notice("SCORE_WINNER = {}".format(max_score))
+    logIt.notice("SCORE_WINNER = {}".format(winer_score))
 
     return auction_winner
     ###### Что нужно делать с победителем?????????
@@ -241,7 +281,6 @@ def cli_auction_add_score(argv,indexStrReply):
         AppCliServer.setReplyText("error cli_auction_add_score", indexStrReply)
 def cli_auction_stop(argv, indexStrReply):
     stop_auc()
-
 
 init()
 

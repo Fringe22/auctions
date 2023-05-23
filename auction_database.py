@@ -21,5 +21,6 @@ class GDBTable:
     def group_list(self):
         return json_load(GlobalDB.grLoad(self.table))
 
+    def group_delete(self, group_name):
+        GlobalDB.grDelete(group_name)
 
-APPLY_DB = GDBTable("auction.{}.applications".format(net))

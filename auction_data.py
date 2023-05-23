@@ -1,4 +1,5 @@
 from DAP.Core import logIt
+from CellFrame.Chain import GlobalDB
 from CellFrame.Common import Datum
 from CellFrame import AppCliServer
 from CellFrame.Chain import Mempool
@@ -13,6 +14,7 @@ sched = BlockingScheduler()
 
 GDB = ""
 def create_datum_for_new_events(contract_provider, event_name):
+    auction_status = GDBTable("auction.{}.status".format(net))
 
     events = contract_provider.all_events_from_last_try(event_name=event_name)
     logIt.notice("event " + str(events))
@@ -46,6 +48,13 @@ def create_datum_for_new_events(contract_provider, event_name):
         else:
             logIt.error("DONT SEARCH EVENT")
             return False
+
+        status = auction_status.get(data["auctionID"], "NOT_STATUS")
+
+        if status == "NOT_STATUS" or status["status"] == "STOP":
+            logIt.notice("[AUCTION][ID]= {} ERROR".format(data["auctionID"]))
+            return
+
         # Надо ли название базы данных добавить в db_data для того чтобы понимать в какой БД лежат эти данные?????????
         db_data = {
                 "type":"AUCTIONS",
@@ -90,6 +99,17 @@ def test_get_db(dbname,key):
     data = db.get(key,"ERROR___404")
     logIt.notice(str(data))
 
+def del_group(group_name):
+    GlobalDB.grDelete("auction.{}.{}".format(net, group_name))
+    logIt.notice("[DELETED][GROUP] auction.{}.{}".format(net, group_name))
+
+
+def cli_del_group(argv, indexStrReply):
+    if len(argv) == 2:
+        group_name = argv[1]
+        del_group(group_name)
+    else:
+        AppCliServer.setReplyText("error delete_group", indexStrReply)
 
 def cli(argv, indexStrReply):
     if len(argv) == 3:
@@ -111,6 +131,9 @@ def init():
     AppCliServer.cmdItemCreate("stop_auc", auctions.cli_auction_stop, "STOP_AUCTION", "")
     AppCliServer.cmdItemCreate("get_db", cli, "STOP_AUCTION", "")
     AppCliServer.cmdItemCreate("del_part", auctions.cli_del_part, "DEL", "")
+    AppCliServer.cmdItemCreate("del_group", cli_del_group, "DEL_GROUP", "")
+
+    zero_chain.addAtomNotify(auctions.notifyAtom, "Callback Atom")
 
     sched.start()
     return 0
