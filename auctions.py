@@ -107,45 +107,39 @@ def calculate_score(key,amount):
 
     #cell = количество села в лп паре в2
     #tsp = тотал саплай лп пары
-    amount_cell = amount * (LP_TOKE_GOERLI.functions.getReserv()[1] / LP_TOKE_GOERLI.functions.totalSupply())
+    amount_cell = amount * (LP_TOKE_GOERLI.functions.getReserves().call()[1] / LP_TOKE_GOERLI.functions.totalSupply().call())
+    logIt.notice("CHECKYOURINT____---{}".format(amount_cell))
     add_score_to_participant(key, amount_cell)
 
 
-
 # добавление балов проекту после проверки каким токеном было проголосовано
-def add_score_project(key):
-
-    bd_bid = GDBTable("auction.{}.BID".format(net))
-    bd_bid_data = bd_bid.set(key, "NOT_BIDDERS KEY= {}".format(key))
-
-    project_id = bd_bid_data["data"]["projectID"]
-    token_addr = bd_bid_data["data"]["tokenAddress"]
-    amount = bd_bid_data["data"]["amount"]
+def add_score_project(key,token_addr,amount):
 
     #CELLADDR
     if token_addr == address_cell:
-        add_score_to_participant(project_id, int(amount))
+        add_score_to_participant(key, int(amount))
     elif token_addr == address_lp:
-        calculate_score(key, amount)
+        calculate_score(key, int(amount))
     else:
         return False
 
 
-
 # Прямое добавление балов проекту
-def add_score_to_participant(key,value):
+def add_score_to_participant(key, value):
 
     bd_participant = GDBTable("auction.{}.Participant".format(net))
     # Надо получить участника с бд или же с бч?????????????????
     db_obj = bd_participant.get(key, "NOT_PARTICIPANT KEY= {}".format(key))
 
-    logIt.notice("SCORE: {}".format(db_obj))
+    if not db_obj == "NOT_PARTICIPANT KEY= {}".format(key):
 
-    db_obj["data"]["score"] = str(int(db_obj["data"]["score"]) + int(value))
-    #Добавления балов в бд или же в бч????????????????????
-    bd_participant.set(key, db_obj)
-    datumToMempool(db_obj)
+        logIt.notice("SCORE: {}".format(db_obj))
+        db_obj["data"]["score"] = str(int(db_obj["data"]["score"]) + int(value))
 
+        bd_participant.set(key, db_obj)
+        datumToMempool(db_obj)
+    else:
+        logIt.error("NOT_THIS_PARTICIPANT")
 
 
 
@@ -205,7 +199,7 @@ def add_participant(key):
 
 
 # Вычисление победителя аукциона
-def winner_auction(final_time,last_key):
+def winner_auction(final_time, last_key):
 # Верно ли делать выявление победителя с БД? Или же надо искать всех участников в блокчейне??????????
     bd_participant = GDBTable("auction.{}.Participant".format(net))
 
@@ -243,8 +237,6 @@ def winner_auction(final_time,last_key):
 
     return auction_winner
     ###### Что нужно делать с победителем?????????
-
-
 
 
 def cli_auction_start(argv, indexStrReply):
