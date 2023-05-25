@@ -107,7 +107,7 @@ def calculate_score(key,amount):
 
     #cell = количество села в лп паре в2
     #tsp = тотал саплай лп пары
-    amount_cell = amount * (LP_TOKE_GOERLI.functions.getReserves().call()[1] / LP_TOKE_GOERLI.functions.totalSupply().call())
+    amount_cell = amount * (LP_TOKE_GOERLI.functions.getReserves().call()[0] / LP_TOKE_GOERLI.functions.totalSupply().call())
     logIt.notice("CHECKYOURINT____---{}".format(amount_cell))
     add_score_to_participant(key, amount_cell)
 
