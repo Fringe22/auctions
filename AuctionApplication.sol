@@ -26,25 +26,30 @@ interface ERC20TokenInterface {
 contract ApplicationPrimary {
 
     event Apply(
-        uint256 auctionID,
+        uint256 indexed auctionID,
         address indexed participant,
+        bool indexed project_type,
         string  project_name,
-        bool project_type,
         string metaURI,
         uint slotRental,
+        uint timestamp,
         address sc_address,
-        uint amountTokenProject
+        uint amountTokenProject,
+        uint projectId
     );
 
     event ReturnFund(uint256 projectID, address receiver);
 
     event BID(
-        uint256 projectID,
+        uint256 indexed auctionID,
+        uint256 indexed projectID,
+        address indexed tokenAddress,
+        uint256 amount,
         address bidder,
         uint256 timestamp,
-        uint256 timeTokenUnlock,
-        address tokenAddress,
-        uint256 amount
+        uint256 timeTokenUnlock
+
+
     );
 
     struct Project{
@@ -63,14 +68,14 @@ contract ApplicationPrimary {
     uint projectID;
     address public owner;
     address admin;
-    address constant LP = 0x15B3477Cf98346f9184320281A8a70ebCA42Deb3;
-    address constant CELL = 0xCc1921AbFAFE6809FD1590Bf38e7Dc37E6B83f8b;
+    address constant LP = 0xA60d51593f638628989EB855C599bBc16c5227f7;
+    address constant CELL = 0x991C744431D5d7f258Ecd7E5bC11AE4BA2B939B5;
 
     mapping(uint => Project) public projectApply;
 
 
     mapping(address => mapping(address => uint)) ownerProject;
-    mapping(address => mapping(address => uint)) paidBid;
+    mapping(address => mapping(uint => mapping(address => uint))) paidBid;
     mapping(address => bool) paidApplication;
 
 
@@ -92,8 +97,6 @@ contract ApplicationPrimary {
         _;
     }
 
-
-
     Project project;
 
     constructor(address _admin) {
@@ -106,10 +109,9 @@ contract ApplicationPrimary {
      */
     function applyTo(
         uint256 auctionID,
-        string memory _name,
-        /// тут должен быть переод на который он хочет получить слот
-        uint256 _countSlotRental,
-        bool _typeProject,// если проект не краудлаун тогда за него голосавать может только владелец проекта
+        string memory _projectName,
+        uint8 _countSlotRental,
+        bool _typeProject,
         string memory _metaURI,
         address tokenAddressProject,
         uint amountTokenProject
@@ -122,17 +124,20 @@ contract ApplicationPrimary {
         project = Project(
             auctionID,
             msg.sender,
-            _name,
+            _projectName,
             _typeProject,
             _metaURI,
             _countSlotRental,
             tokenAddressProject,
             amountTokenProject
             );
+        projectID ++;
 
         projectApply[projectID] = project;
 
-        projectID ++;
+        //айди проекта добавить в евент
+
+
         paidApplication[msg.sender] = true;
 
         ERC20TokenInterface(CELL).transferFrom( //После того как его добавили средства должны вернуться
@@ -154,12 +159,14 @@ contract ApplicationPrimary {
         emit Apply(
             auctionID,
             msg.sender,
-            _name,
             _typeProject,
+            _projectName,
             _metaURI,
             _countSlotRental,
+            block.timestamp,
             tokenAddressProject,
-            amountTokenProject
+            amountTokenProject,
+            projectID
         );
     }
 
@@ -168,29 +175,32 @@ contract ApplicationPrimary {
       The pledge will return back to applicant.
    */
     function returnFund(
-        uint256 _projectID,
-        address receiver,
-        address _tokenProject
+        uint256 _projectID
         )external onlyManagment {
 
+        address _owner = projectApply[_projectID].participant;
+        address _tokenProject = projectApply[_projectID].projectToken;
+
+        require(_owner != address(0),"Not project");
+
         require(
-            paidApplication[receiver],
+            paidApplication[_owner],
             "Receiver not paid"
             );
 
-        paidApplication[receiver]= false;
-        ERC20TokenInterface(CELL).transfer(receiver, PLEDGE_AMOUNT);
+        paidApplication[_owner]= false;
+        ERC20TokenInterface(CELL).transfer(_owner, PLEDGE_AMOUNT);
 
         if(_tokenProject != address(0)){
             uint balanceToken = projectApply[_projectID].amountTokenProject;
 
             ERC20TokenInterface(_tokenProject).transfer(
-                receiver,
+                _owner,
                 balanceToken
                 );
         }
         delete projectApply[_projectID];
-        emit ReturnFund(_projectID, receiver);
+        emit ReturnFund(_projectID, _owner);
     }
 
     /**
@@ -198,13 +208,17 @@ contract ApplicationPrimary {
      */
      //голосовать только селами или лп селами
     function bid(
+        uint256 _auctionID,
         uint256 _projectID,
         uint256 amount,
         uint8 countMonths,
         address tokenAddress
     ) external {
 
-        require(amount > 0, "You should vote at least more than 0");
+        require(
+            amount > 0,
+             "You should vote at least more than 0"
+            );
         require(
             tokenAddress == CELL || tokenAddress == LP,
             "error token"
@@ -220,7 +234,7 @@ contract ApplicationPrimary {
                 );
         }
 
-        paidBid[msg.sender][tokenAddress] += amount;
+        paidBid[msg.sender][_projectID][tokenAddress] += amount;
         ERC20TokenInterface bidToken = ERC20TokenInterface(tokenAddress);
 
         bidToken.transferFrom(
@@ -232,45 +246,79 @@ contract ApplicationPrimary {
         uint timeUnlock = time(block.timestamp,countMonths);
 
         emit BID(
+            _auctionID,
             _projectID,
+            tokenAddress,
+            amount,
             msg.sender,
             block.timestamp,
-            timeUnlock,
-            tokenAddress,
-            amount
+            timeUnlock
+
         );
     }
 
     function claimFundsBid(
-        uint tokenAmount,
-        address tokenAddress
+        uint projectId,
+        address user
         ) external onlyManagment  {
 
         require(
-            paidBid[msg.sender][tokenAddress] >= tokenAmount,
-            "Paid bid < tokenAmount"
+            paidBid[user][projectId][CELL] > 0 || paidBid[user][projectId][LP] > 0,
+            "User not Paid"
             );
 
-        paidBid[msg.sender][tokenAddress]-= tokenAmount;
+        if (paidBid[user][projectId][CELL] > 0){
 
-        ERC20TokenInterface(tokenAddress).transfer(
-            msg.sender,
-            tokenAmount
+            ERC20TokenInterface(CELL).transfer(
+                user,
+                paidBid[user][projectId][CELL]
+                );
+
+            delete paidBid[user][projectId][CELL];
+        }
+
+        if (paidBid[user][projectId][LP] > 0) {
+
+            ERC20TokenInterface(LP).transfer(
+                user,
+                paidBid[user][projectId][LP]
+                );
+
+            delete paidBid[user][projectId][LP];
+        }
+
+
+
+    }
+
+    function distribution(uint projectId,address[] memory users,uint[] memory amounts) external onlyManagment{
+        require(
+            users.length == amounts.length,
+            "Arrays must be the same length."
             );
+
+        address tokenProject = projectApply[projectId].projectToken;
+
+        require(
+            tokenProject != address(0),
+            "The project does not have a token"
+            );
+
+        for(uint i; i < users.length; i ++){
+            address user = users[i];
+            uint amount = amounts[i];
+
+            require(
+                paidBid[user][projectId][CELL] > 0 || paidBid[user][projectId][LP] > 0,
+                "User did not vote"
+                );
+
+            ERC20TokenInterface(tokenProject).transfer(user,amount);
+        }
     }
 
-    function receivingProjectTokens(
-        address receiver,
-        uint amount,
-        uint _projectId
-        ) external onlyManagment {
 
-        address _tokenProject = projectApply[_projectId].projectToken;
-        ERC20TokenInterface(_tokenProject).transfer(receiver,amount);
-
-    }
-
-    function time(uint _time,uint8 countMonths) internal pure returns (uint){
+    function time(uint _time,uint countMonths) internal pure returns (uint){
         require(
             countMonths % 3 == 0 && countMonths <= 24,
             "Number of months must be a multiple of 3"
@@ -282,5 +330,10 @@ contract ApplicationPrimary {
     function setAdmin(address _newAdmin) external onlyOwner{
         admin = _newAdmin;
     }
+
+    function last_project() external view returns(uint){
+        return projectID;
+    }
+
 
 }

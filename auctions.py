@@ -204,7 +204,7 @@ def winner_auction(final_time, last_key):
     bd_participant = GDBTable("auction.{}.Participant".format(net))
 
     max_score = 0
-    auction_winner = ""
+    auction_winner = None
     winer_score = 0
 
     logIt.notice("FINALTIME= {}.LASTKEY= {}".format(final_time,last_key))
@@ -227,6 +227,7 @@ def winner_auction(final_time, last_key):
 
             auction_winner = participant_data["data"]["address"]
             winer_score = int(score)
+
             logIt.notice("AUCTION_STOPED")
 
 

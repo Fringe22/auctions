@@ -9,10 +9,14 @@ w3eth = Web3(HTTPProvider(urleth))
 w3eth.middleware_onion.inject(geth_poa_middleware, layer=0)
 contracteth = w3eth.eth.contract(address=address_lp, abi=abi_erc20)
 
+amountLP = 316227766016837933
 
-res = contracteth.functions.getReserves().call()[1]
+res = contracteth.functions.getReserves().call()
 sup = contracteth.functions.totalSupply().call()
 
-amount = 101234
+token0 = amountLP * (res[0]/sup)
+token1 = amountLP * (res[1]/sup)
 
-print(int(amount * (res/sup)))
+print(token0)
+print(token1)
+
