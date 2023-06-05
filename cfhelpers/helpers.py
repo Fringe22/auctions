@@ -16,6 +16,12 @@ def find_tx_out(tx, out_type):
     except:
         return None
 
+def get_tx_outs(tx, out_type):
+    try:
+        return list(filter(lambda x: isinstance(x, out_type), tx.getItems()))
+    except:
+        return None
+
 class ListCache:
     def __init__(self, capacity):
         self.capacity = capacity
@@ -29,3 +35,8 @@ class ListCache:
 
     def data(self):
         return self.data
+        
+def net_by_name(NETS, netname):
+    for net in NETS:
+        if net.name == netname:
+            return net

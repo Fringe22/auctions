@@ -5,10 +5,11 @@ from DAP import Crypto
 from DAP.Crypto import Cert, Sign
 from CellFrame.Chain import Mempool
 from CellFrame.Consensus import DAG,Block
-from CellFrame.Common import Datum, TxOut, TxIn, TxToken, TxSig, TxOutCondSubtypeSrvStakeLock
+from CellFrame.Common import Datum, DatumTx, TxOut, TxIn, TxToken, TxSig, TxOutCondSubtypeSrvStakeLock, TxInCond
 from DAP.Crypto import HashFast
 from DAP.Core import logIt
 from datetime import datetime
+import hashlib
 
 import json
 from cfhelpers.helpers import json_dump, find_tx_out
@@ -30,20 +31,52 @@ class TSD:
     TYPE_TOKEN_ADDRESS     = 0x000D
     TYPE_SIGNATURS         = 0x000E
     TYPE_UNIQUE_ID         = 0x000F
+    TYPE_BASE_TX_HASH      = 0x0010
+    TYPE_EMISSION_CENTER_UID = 0x0011
+    TYPE_EMISSION_CENTER_VER = 0x0012
+    
 
 class CellframeEmission:
     def __init__(self, datum):
         self.datum = datum
         self.hash = str(self.datum.hash)
+
+        
+    
+        m = hashlib.sha256()
+        addr = datum.getTSD(TSD.TYPE_ADDRESS)
+        btx = datum.getTSD(TSD.TYPE_BASE_TX_HASH)
+        otx = datum.getTSD(TSD.TYPE_OUTER_TX_HASH)
+        src = datum.getTSD(TSD.TYPE_SOURCE)
+        stp = datum.getTSD(TSD.TYPE_SOURCE_SUBTYPE)
+        ts = datum.getTSD(TSD.TYPE_TIMESTAMP)
+        data = datum.getTSD(TSD.TYPE_DATA)
+        uid = datum.getTSD(TSD.TYPE_UNIQUE_ID)
+
+
+        m.update(str(addr).encode("utf-8"))
+        m.update(str(btx).encode("utf-8"))
+        m.update(str(otx).encode("utf-8"))
+        m.update(str(src).encode("utf-8"))
+        m.update(str(stp).encode("utf-8"))
+        m.update(str(data).encode("utf-8"))
+        m.update(str(ts).encode("utf-8"))
+        m.update(str(uid).encode("utf-8"))
+        m.update(str(data).encode("utf-8"))
+
+        self.uid = m.hexdigest()
     
     def getTSD(self, type):
         tsd = self.datum.getTSD(type)
         if tsd:
-            return tsd.decode("utf-8")
+            try:
+                return tsd.decode("utf-8")
+            except:
+                pass
         return None
 
     def setTSD(self, type, data):
-        self.datum.setTSD(type, data)
+        self.datum.addTSD(type, data)
     
     
 #if datum not base-tx - exception 
@@ -63,7 +96,8 @@ class CellframeBaseTransactionDatum:
         
         self.emission_hash = str(self.tx_token().tokenEmissionHash)
         
-        
+        self.emission_ = None
+
     def tx_out(self):
         try:
             return next(filter(lambda x: isinstance(x, TxOut), self.datum.getItems()))
@@ -89,20 +123,26 @@ class CellframeBaseTransactionDatum:
             return None
 
     def emission(self):
-        tiker = str(self.tx_token().ticker)
-        hf = HashFast.fromString(str(self.tx_token().tokenEmissionHash))
-        ledger = self.net.getLedger()   
-        ems = ledger.tokenEmissionFind(tiker, hf)
-        return CellframeEmission(ems)
+        if not self.emission_:
+            tiker = str(self.tx_token().ticker)
+            hf = HashFast.fromString(str(self.tx_token().tokenEmissionHash))
+            ledger = self.net.getLedger()   
+            ems = ledger.tokenEmissionFind(tiker, hf)
+            if not ems:
+                return None
+            self.emission_ = CellframeEmission(ems)
+        
+        return self.emission_
 
 
 class CellframeNetwork:
     
-    def __init__(self, name, chains):
+    def __init__(self, name, chains, group_alias = None):
 
         self.name = name
         self.net = Net.byName(name)
-        
+        self.group_alias = group_alias or name
+
         if not self.net:
             raise RuntimeError("No such net: {}".format(name))
         
@@ -118,6 +158,17 @@ class CellframeNetwork:
 
         chain.addMempoolNotify(callback_wraper, callback_name)     
     
+
+    def set_gdbsync_notification_callback(self,  callback):
+        callback_name = "{}".format(self.name)
+
+        logIt.notice("New gdb notifier for {}".format(callback_name))
+        
+        def callback_wraper(op_code, group, key, value, net_name):
+            callback(self, op_code, group, key, value, net_name)
+
+        self.net.addNotify(callback_wraper, self.name)
+
     def set_atom_notification_callback(self, chain, callback):
         callback_name = "{}".format(self.name)
         logIt.notice("New atom notifier for {}".format(callback_name))
@@ -126,6 +177,13 @@ class CellframeNetwork:
             callback(atom, size, callback_name, self, chain)
 
         chain.addAtomNotify(callback_wraper, callback_name)     
+
+    def set_ledger_tx_notification_callback(self, callback):
+        ledger = self.net.getLedger()
+
+        def callback_wrapper(ledger, tx, argv):
+            callback(ledger, tx, argv, self)
+        ledger.txAddNotify(callback_wrapper, self.net)
 
     def load_cert(certname):
         return Crypto.Cert.load(certname)
@@ -156,19 +214,24 @@ class CellframeNetwork:
                 continue
     
             token_emission = event.datum.getDatumTokenEmission()
-            
+            if not token_emission:
+                continue
+
             results = []
             for key,value in tsd_dict.items():
                 
                 tsd = token_emission.getTSD(key) 
                 
+                
                 if not tsd and value == None:
                     results.append(True)
                     continue
-                
-                if tsd and tsd.decode("utf-8") == value:
-                    results.append(True)
-                    continue
+                try:
+                    if tsd and tsd.decode("utf-8") == value:
+                        results.append(True)
+                        continue
+                except:
+                    pass
 
                 results.append(False)
             
@@ -189,6 +252,9 @@ class CellframeNetwork:
                 continue
         
             token_emission = datum.getDatumTokenEmission()
+            if not token_emission:
+                continue
+            
             results = []
             for key,value in tsd_dict.items():
                 
@@ -197,10 +263,12 @@ class CellframeNetwork:
                 if not tsd and value == None:
                     results.append(True)
                     continue
-                
-                if tsd and tsd.decode("utf-8") == value:
-                    results.append(True)
-                    continue
+                try:    
+                    if tsd and tsd.decode("utf-8") == value:
+                        results.append(True)
+                        continue
+                except:
+                    pass
 
                 results.append(False)
             
@@ -299,7 +367,12 @@ class CellframeNetwork:
         ems = DatumEmission(str(value), token_symbol, addr)
 
         for key,value in tsd.items():
-            ems.addTSD(key, str(value).encode("utf-8"))
+            if isinstance(value, dict):
+                ems.addTSD(key, json_dump(value).encode("utf-8"))    
+            elif isinstance(value, list): 
+                ems.addTSD(key, json_dump(value).encode("utf-8"))    
+            else:
+                ems.addTSD(key, str(value).encode("utf-8"))
 
         return CellframeEmission(ems)
 
@@ -314,6 +387,53 @@ class CellframeNetwork:
     
     def mempool_list(self, chain):
         return Mempool.list(self.net, chain)
+    
+    def mempool_get_emission(self, key):
+        return Mempool.emissionGet(self.zerochain, key)
 
     def mempool_proc(self, hash, chain):
         Mempool.proc(hash, chain)
+
+    def all_tx_from_ledger(self):
+        res = []
+        legder = self.net.getLedger()
+        count = legder.count()
+        
+        txs = legder.getTransactions(count,1,False)
+        
+        if not txs: 
+            return [], legder
+
+        return txs, legder
+
+    def all_tx_from_blocks(self):
+  
+        iterator = self.main.createAtomItem(False)
+        
+        ptr = self.main.atomIterGetFirst(iterator)
+        
+        if not ptr:
+            logIt.error("Can't iterate over blocks in {}!".format(self.name))
+            return []
+
+        aptr, size = ptr
+        #iterate over blocks: atom-pointer should not be none, and size shoud be >0
+        while aptr: 
+                
+            if size <= 0: #skip such blocks
+                aptr, size = self.main.atomIterGetNext(iter)
+                continue
+                        
+            block = Block.fromAtom(aptr, size)
+                    
+            if not block.datums:
+                aptr, size = self.main.atomIterGetNext(iterator)
+                continue
+
+            for datum in block.datums:
+                if datum.isDatumTX():
+                    yield datum.getDatumTX()
+                else:
+                    continue
+  
+            aptr, size = self.main.atomIterGetNext(iterator)

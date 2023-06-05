@@ -3,7 +3,7 @@ from CellFrame.Chain import GlobalDB
 from CellFrame.Common import Datum
 from CellFrame import AppCliServer
 from CellFrame.Chain import Mempool
-from settings import CONTRACT_PROVIDERS,zero_chain,net
+from settings import CONTRACT_PROVIDERS,zero_chain,net,GOERLI_AUCTION_APPLICATION
 from apscheduler.schedulers.background import BlockingScheduler
 import json
 from auction_database import GDBTable
@@ -99,8 +99,11 @@ def datumToMempool(data):
 def test_get_db(dbname,key):
 
     db = GDBTable("auction.{}.{}".format(net, dbname))
+    gr_list = db.group_list()
     data = db.get(key,"ERROR___404")
     logIt.notice(str(data))
+    return gr_list
+
 
 def del_group(group_name):
     GlobalDB.grDelete("auction.{}.{}".format(net, group_name))
@@ -118,7 +121,7 @@ def cli(argv, indexStrReply):
     if len(argv) == 3:
         dbname = argv[1]
         key = argv[2]
-        test_get_db(dbname, key)
+        AppCliServer.setReplyText(test_get_db(dbname, key), indexStrReply)
 
     else:
         AppCliServer.setReplyText("error cli_auction_add_participant ", indexStrReply)
@@ -135,6 +138,8 @@ def init():
     AppCliServer.cmdItemCreate("get_db", cli, "STOP_AUCTION", "")
     AppCliServer.cmdItemCreate("del_part", auctions.cli_del_part, "DEL", "")
     AppCliServer.cmdItemCreate("del_group", cli_del_group, "DEL_GROUP", "")
+    AppCliServer.cmdItemCreate("reed_refound", cli_del_group, "DEL_GROUP", "")
+
 
     zero_chain.addAtomNotify(auctions.notifyAtom, "Callback Atom")
 

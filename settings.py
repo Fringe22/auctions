@@ -14,13 +14,13 @@ address_cell = "0x991C744431D5d7f258Ecd7E5bC11AE4BA2B939B5"
 address_lp = "0xA60d51593f638628989EB855C599bBc16c5227f7"
 
 GOERLI_AUCTION_APPLICATION = ContractProvider(name="BSC-TEST-NET",
-                                   provider_url="https://data-seed-prebsc-1-s1.binance.org:8545/",
+                                   provider_urls="https://data-seed-prebsc-1-s1.binance.org:8545/",
                                    contract_address="0x293B02331bBaA1904FE37980Ffa3D0a93bCda47B",
                                    abi=abiApplication
                                    )
 
 LP_TOKE_GOERLI = ContractProvider(name="BSC-TEST-NET",
-                                   provider_url="https://data-seed-prebsc-1-s1.binance.org:8545/",
+                                   provider_urls="https://data-seed-prebsc-1-s1.binance.org:8545/",
                                    contract_address=address_lp,
                                    abi=abi_erc20
                                    )
