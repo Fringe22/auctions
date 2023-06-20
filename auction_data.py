@@ -25,6 +25,7 @@ def create_datum_for_new_events(contract_provider, event_name):
                 "auctionID": str(event['args']['auctionID']),
                 "participant": event['args']['participant'],
                 "project_name": event['args']['project_name'],
+                "wallet": event['args']['wallet'],
                 "project_type": event['args']['project_type'],
                 "metaURI": event['args']['metaURI'],
                 "tokenAddr": event['args']['sc_address'],

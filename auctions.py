@@ -3,13 +3,14 @@ import json
 from auction_data import init,datumToMempool
 from DAP.Core import logIt
 
-from CellFrame.Common import Datum
+from CellFrame.Common import Datum,DatumEmission
 from CellFrame import AppCliServer
-from CellFrame.Chain import Mempool
+from CellFrame.Chain import Mempool,ChainAddr
 
 from settings import (
     zero_chain,
     net,
+    cert,
     GOERLI_AUCTION_APPLICATION,
     LP_TOKE_GOERLI,
     address_lp,
@@ -30,6 +31,17 @@ class Auction:
 def notifyAtom(atomobj, size, arg):
     datums = zero_chain.atomGetDatums(atomobj, size)
 #############################################
+
+
+def add_slot(wallet, address, winner_time):
+    cell_address = ChainAddr.fromStr(wallet)
+    ems = DatumEmission(str(1), "AUCTION_WINNER", cell_address)
+
+    ems.addTSD(1, winner_time.encode('utf-8'))
+    ems.addTSD(2, address.encode('utf-8'))
+    ems.addSign(cert)
+
+    Mempool.emissionPlace(zero_chain, ems)
 
 def stop_auc():
     auction_status = GDBTable("auction.{}.status".format(net))
@@ -62,6 +74,7 @@ def stop_auc():
     }
 
     datumToMempool(auction_data_stop)
+    ##add_slot()
     auction_status.set(auction_id, auction_data_stop)
 
     logIt.notice("_________WINER__address___ = {}".format(winner))
@@ -161,6 +174,7 @@ def add_participant(key):
             "project_id": applicant_data["data"]["projectId"],
             "auctionID": applicant_data["data"]["auctionID"],
             "address": applicant_data["data"]["participant"],
+            "wallet": applicant_data["data"]["wallet"],
             "timestamp": applicant_data["data"]["timestamp"],
             "token_amount": applicant_data["data"]["tokenAmount"],
             "token_address": applicant_data["data"]["tokenAddr"],
@@ -215,6 +229,7 @@ def winner_auction(final_time, last_key):
         try:
             score = participant_data["data"]["score"]
             time_participant = participant_data["data"]["timestamp"]
+            wallet = participant_data["data"]["wallet"]
 
             logIt.notice("time_participant = {}".format(int(time_participant)))
             logIt.notice("final_time = {}".format(int(final_time)))
@@ -227,6 +242,8 @@ def winner_auction(final_time, last_key):
 
             auction_winner = participant_data["data"]["address"]
             winer_score = int(score)
+
+            add_slot(wallet, auction_winner, time_participant)
 
             logIt.notice("AUCTION_STOPED")
 
