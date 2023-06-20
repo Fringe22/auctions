@@ -67,7 +67,7 @@ def create_datum_for_new_events(contract_provider, event_name):
         }
         DATA_BASE = GDBTable("auction.{}.{}".format(net, event_name))
         ###  sending to DataBase  ###
-        DATA_BASE.set(key,db_data)
+        DATA_BASE.set(key, db_data)
 
         ###  sending to native blockchain  ###
         #datumToMempool(db_data)
